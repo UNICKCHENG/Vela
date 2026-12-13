@@ -1,0 +1,3 @@
+"NSDocumentsFolderUsageDescription" = "「書類」で選択したフォルダを読み取り、同期します。";
+"NSDesktopFolderUsageDescription" = "デスクトップで選択したフォルダを読み取り、同期します。";
+"NSDownloadsFolderUsageDescription" = "「ダウンロード」で選択したフォルダを読み取り、同期します。";

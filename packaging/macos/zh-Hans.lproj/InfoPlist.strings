@@ -1,0 +1,3 @@
+"NSDocumentsFolderUsageDescription" = "读取并同步你在“文稿”中选择的文件夹。";
+"NSDesktopFolderUsageDescription" = "读取并同步你在“桌面”中选择的文件夹。";
+"NSDownloadsFolderUsageDescription" = "读取并同步你在“下载”中选择的文件夹。";

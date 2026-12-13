@@ -1,0 +1,455 @@
+package syncer
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func write(t *testing.T, p, v string) {
+	t.Helper()
+	if err := os.WriteFile(p, []byte(v), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func read(t *testing.T, p string) string {
+	t.Helper()
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+func fixture(t *testing.T) (*Service, Spec, string) {
+	t.Helper()
+
+	root, _ := filepath.EvalSymlinks(t.TempDir())
+	local, cloud := root+"/local", root+"/cloud"
+	for _, p := range []string{local, cloud} {
+		if e := os.Mkdir(p, 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	write(t, root+"/rclone.conf", "[test]\ntype = alias\nremote = "+cloud+"\n")
+	s, e := New(root+"/rclone.conf", root+"/db")
+	if e != nil {
+		t.Fatal(e)
+	}
+	s.c.Test = true
+	t.Cleanup(s.Close)
+	return s, Spec{Local: local, Cloud: "test", Remote: "remote", Direction: "both", Frequency: "手动"}, cloud + "/remote"
+}
+
+func run(t *testing.T, s *Service, id, approval, want string) {
+	t.Helper()
+	if err := s.Start(id, "", approval); err != nil {
+		t.Fatal(err)
+	}
+	timeout := time.After(90 * time.Second)
+	for {
+		for _, v := range s.Statuses() {
+			if v.ID == id && v.State != "run" {
+				if v.State != want {
+					t.Fatalf("want %s, got %s %s", want, v.State, v.Message)
+				}
+				return
+			}
+		}
+		select {
+		case <-timeout:
+			t.Fatal("timeout")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+func add(t *testing.T, s *Service, spec Spec, pass string) string {
+	t.Helper()
+	id, err := s.Add(t.Context(), spec, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func TestBidirectional(t *testing.T) {
+	s, x, r := fixture(t)
+	write(t, x.Local+"/a", "from mac")
+	id := add(t, s, x, "")
+	run(t, s, id, "", "review")
+	if _, err := os.Stat(r); !os.IsNotExist(err) {
+		t.Fatal("preview wrote data")
+	}
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if read(t, r+"/a") != "from mac" {
+		t.Fatal("upload")
+	}
+	write(t, r+"/b", "cloud")
+	run(t, s, id, "", "ok")
+	if read(t, x.Local+"/b") != "cloud" {
+		t.Fatal("download")
+	}
+	write(t, x.Local+"/a", "edit")
+	run(t, s, id, "", "ok")
+	if read(t, r+"/a") != "edit" {
+		t.Fatal("edit")
+	}
+	if err := os.Remove(x.Local + "/a"); err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, id, "", "review")
+	stale := s.Plan(id).Digest
+	write(t, r+"/a", "new")
+	run(t, s, id, stale, "review")
+	if len(s.Plan(id).Conflicts) != 1 || read(t, r+"/a") != "new" {
+		t.Fatal("conflict")
+	}
+}
+
+func TestRecovery(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Crypt = "full"
+	const pass = "temporary-test-secret"
+	write(t, x.Local+"/隐私.txt", "hello Vela")
+	id := add(t, s, x, pass)
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if strings.Contains(read(t, s.home+"/"+id+".json"), pass) {
+		t.Fatal("leak")
+	}
+	if _, e := os.Stat(r + "/隐私.txt"); !os.IsNotExist(e) {
+		t.Fatal("plaintext")
+	}
+	if e := s.Remove(id); e != nil {
+		t.Fatal(e)
+	}
+	x.Local = t.TempDir()
+	x.Local, _ = filepath.EvalSymlinks(x.Local)
+	id = add(t, s, x, "incorrect-password")
+	run(t, s, id, "", "error")
+	if files, _ := os.ReadDir(x.Local); len(files) != 0 {
+		t.Fatal("wrote with wrong key")
+	}
+	if e := s.Remove(id); e != nil {
+		t.Fatal(e)
+	}
+	id = add(t, s, x, pass)
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if read(t, x.Local+"/隐私.txt") != "hello Vela" {
+		t.Fatal("restore")
+	}
+}
+
+func TestMirror(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Direction = "up"
+	x.Mirror = true
+	if err := os.Mkdir(r, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, r+"/extra", "precious")
+	write(t, x.Local+"/keep", "v")
+	id := add(t, s, x, "")
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if _, err := os.Stat(r + "/extra"); !os.IsNotExist(err) {
+		t.Fatal("mirror failed")
+	}
+	files, _ := filepath.Glob(filepath.Dir(r) + "/.vela-history/*/*/extra")
+	if len(files) != 1 || read(t, files[0]) != "precious" {
+		t.Fatal("backup missing")
+	}
+}
+
+func TestGuards(t *testing.T) {
+	for _, p := range []string{"", "../a", "a/../b", "/", "a\nb", "x:", "x/.vela-history/b", "a/./b"} {
+		if validPath(p) {
+			t.Fatal(p)
+		}
+	}
+	x := Spec{Direction: "both"}
+	m := Tree{"a": File{Size: 1}}
+	if _, e := compare(x, nil, Snapshot{m, m}); e == nil {
+		t.Fatal("unsafe merge")
+	}
+	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Tree{}, m}); e == nil {
+		t.Fatal("empty mirror")
+	}
+}
+
+func TestResumeFirstVerifiedSubset(t *testing.T) {
+	s, x, r := fixture(t)
+	write(t, x.Local+"/a", "content")
+	write(t, x.Local+"/b", "more")
+	id := add(t, s, x, "")
+	// Simulate a power loss after marker creation and copying only file a.
+	ep, err := s.c.open(t.Context(), x, "", marker{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = ep.initialize(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	s.tasks[id].Marker = marker{1, id, ""}
+	write(t, r+"/a", "content")
+	run(t, s, id, "", "review")
+	p := s.Plan(id)
+	if len(p.Conflicts) != 0 || len(p.Changes) != 1 || p.Changes[0].Path != "b" {
+		t.Fatal(p)
+	}
+	run(t, s, id, p.Digest, "ok")
+	if read(t, r+"/b") != "more" {
+		t.Fatal("did not resume")
+	}
+}
+
+func TestDownloadOnly(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Direction = "down"
+	if e := os.Mkdir(r, 0700); e != nil {
+		t.Fatal(e)
+	}
+	write(t, r+"/data", "remote")
+	write(t, x.Local+"/data", "local")
+	write(t, x.Local+"/extra", "keep")
+	id := add(t, s, x, "")
+	run(t, s, id, "", "review")
+	if !s.Plan(id).Risk {
+		t.Fatal("overwrite missing")
+	}
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if read(t, x.Local+"/data") != "remote" || read(t, x.Local+"/extra") != "keep" {
+		t.Fatal("incorrect copy")
+	}
+	if _, e := os.Stat(r + "/.vela.json"); !os.IsNotExist(e) {
+		t.Fatal("download modified remote")
+	}
+	files, _ := filepath.Glob(filepath.Dir(x.Local) + "/.vela-history/" + id + "/*/data")
+	if len(files) != 1 || read(t, files[0]) != "local" {
+		t.Fatal("missing backup")
+	}
+}
+
+func TestReplacedAndMissingEndpoints(t *testing.T) {
+	s, x, r := fixture(t)
+	write(t, x.Local+"/a", "file")
+	id := add(t, s, x, "")
+	if _, e := s.Add(t.Context(), x, ""); e == nil {
+		t.Fatal("overlap")
+	}
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if e := os.Rename(r, r+"-offline"); e != nil {
+		t.Fatal(e)
+	}
+	run(t, s, id, "", "error")
+	if read(t, x.Local+"/a") != "file" {
+		t.Fatal("source removed")
+	}
+	if e := os.Rename(r+"-offline", r); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Rename(x.Local, x.Local+"-offline"); e != nil {
+		t.Fatal(e)
+	}
+	if e := os.Mkdir(x.Local, 0700); e != nil {
+		t.Fatal(e)
+	}
+	run(t, s, id, "", "error")
+	if read(t, r+"/a") != "file" {
+		t.Fatal("destination removed")
+	}
+}
+
+func TestStaleApprovalAndExclusions(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Exclude = "*.tmp,node_modules"
+	if err := os.Mkdir(x.Local+"/node_modules", 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, x.Local+"/node_modules/x", "ignored")
+	write(t, x.Local+"/b.tmp", "ignored")
+	write(t, x.Local+"/file", "one")
+	id := add(t, s, x, "")
+	run(t, s, id, "", "review")
+	p := s.Plan(id)
+	if len(p.Changes) != 1 {
+		t.Fatal(p)
+	}
+	write(t, x.Local+"/file", "two")
+	run(t, s, id, p.Digest, "review")
+	if _, err := os.Stat(r); !os.IsNotExist(err) {
+		t.Fatal("stale consent")
+	}
+	if e := os.Symlink(x.Local+"/file", x.Local+"/symlink"); e != nil {
+		t.Fatal(e)
+	}
+	run(t, s, id, s.Plan(id).Digest, "error")
+}
+
+func TestCancelled(t *testing.T) {
+	s, x, r := fixture(t)
+	write(t, x.Local+"/a", "data")
+	id := add(t, s, x, "")
+	if e := s.Start(id, "", ""); e != nil {
+		t.Fatal(e)
+	}
+	if e := s.Pause(id); e != nil {
+		t.Fatal(e)
+	}
+	s.jobs.Wait()
+	if s.Statuses()[0].State != "pause" {
+		t.Fatal("did not pause")
+	}
+	if _, err := os.Stat(r); !os.IsNotExist(err) {
+		t.Fatal("cancelled before review")
+	}
+}
+
+func TestContentEncryptionAndReinstall(t *testing.T) {
+	s, x, r := fixture(t)
+	const pass = "temporary password"
+	x.Crypt = "content"
+	x.Remote = "bucket/archive"
+	r = filepath.Dir(r) + "/" + x.Remote
+	if err := os.Mkdir(x.Local+"/notes", 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, x.Local+"/notes/project.txt", "private document")
+	id := add(t, s, x, pass)
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if raw := read(t, r+"/data/notes/project.txt.bin"); strings.Contains(raw, "private document") {
+		t.Fatal("unencrypted document")
+	}
+	fresh, err := New(s.c.File, filepath.Dir(s.home)+"/new-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	fresh.c.Test = true
+	mode, err := fresh.Inspect(t.Context(), x.Cloud, x.Remote)
+	if err != nil || mode != "content" {
+		t.Fatal(mode, err)
+	}
+	x.Local = filepath.Dir(x.Local) + "/new-mac"
+	if err = os.Mkdir(x.Local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	id = add(t, fresh, x, pass)
+	run(t, fresh, id, "", "review")
+	run(t, fresh, id, fresh.Plan(id).Digest, "ok")
+	if read(t, x.Local+"/notes/project.txt") != "private document" {
+		t.Fatal("restore failed")
+	}
+	write(t, x.Local+"/notes/project.txt", "updated on new computer")
+	run(t, fresh, id, "", "ok")
+	files, _ := filepath.Glob(r + "/history/*/notes/project.txt.bin")
+	if len(files) != 1 || strings.Contains(read(t, files[0]), "private document") {
+		t.Fatal("missing encrypted backup")
+	}
+}
+
+func TestScheduleAndStateLock(t *testing.T) {
+	s, _, _ := fixture(t)
+	if second, e := New(s.c.File, s.home); e == nil {
+		second.Close()
+		t.Fatal("concurrent state writer")
+	}
+	if interval("自动") != 5*time.Minute || interval("手动") != 0 || interval("仅执行一次") != 0 {
+		t.Fatal("schedule")
+	}
+	s.Schedule()
+}
+
+func TestLocalWorkspace(t *testing.T) {
+
+	t.Setenv("TMPDIR", t.TempDir())
+	s, root, err := NewLocalTest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	x := Spec{Cloud: "TestCloud", Remote: "Demo", Local: root + "/Local", Direction: "both", Frequency: "手动"}
+	outside := x
+	outside.Local, _ = filepath.EvalSymlinks(t.TempDir())
+	if _, err = s.Add(t.Context(), outside, ""); err == nil {
+		t.Fatal("test allowed outside local directory")
+	}
+	id := add(t, s, x, "")
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if read(t, root+"/Cloud/Demo/Hello.txt") != read(t, x.Local+"/Hello.txt") {
+		t.Fatal("test upload failed")
+	}
+	write(t, root+"/Cloud/Demo/FromCloud.txt", "download")
+	run(t, s, id, "", "ok")
+	if read(t, x.Local+"/FromCloud.txt") != "download" {
+		t.Fatal("test download failed")
+	}
+	if err = s.Remove(id); err != nil {
+		t.Fatal(err)
+	}
+	x.Local = root + "/Restore"
+	id = add(t, s, x, "")
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if read(t, x.Local+"/FromCloud.txt") != "download" {
+		t.Fatal("test restore failed")
+	}
+}
+
+func TestEncryptedRetryAfterCloudUnavailable(t *testing.T) {
+	s, x, remote := fixture(t)
+	x.Crypt = "full"
+	write(t, x.Local+"/notes.txt", "original")
+	id := add(t, s, x, "fixture password")
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if err := os.Rename(remote, remote+"-offline"); err != nil {
+		t.Fatal(err)
+	}
+	write(t, x.Local+"/notes.txt", "edited offline")
+	run(t, s, id, "", "error")
+	if s.Statuses()[0].Locked || read(t, x.Local+"/notes.txt") != "edited offline" {
+		t.Fatal("lost session or local change")
+	}
+	if err := os.Rename(remote+"-offline", remote); err != nil {
+		t.Fatal(err)
+	}
+	run(t, s, id, "", "ok")
+	if len(s.Search(t.Context(), "NOTES", x.Cloud)) != 1 {
+		t.Fatal("missing synced change")
+	}
+}
+
+func TestProtectedConfigAndSearch(t *testing.T) {
+	s, x, _ := fixture(t)
+	real := filepath.Join(x.Local, "rclone.conf")
+	if err := os.Rename(s.c.File, real); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(real, s.c.File); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Add(t.Context(), x, ""); err == nil {
+		t.Fatal("configuration target could be synced")
+	}
+	s.tasks["one"] = &Task{Status: Status{ID: "one", Spec: Spec{Cloud: "One"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}, "Shared/other.txt": {}}}}
+	s.tasks["two"] = &Task{Status: Status{ID: "two", Spec: Spec{Cloud: "Two"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}}}}
+	s.tasks["locked"] = &Task{Status: Status{ID: "locked", Locked: true}, Base: &Snapshot{Local: Tree{"report.txt": {}}}}
+	for range 5 {
+		matches := s.Search(t.Context(), " REPORT ", "")
+		if len(matches) != 2 || matches[0].ID != "one" || matches[1].ID != "two" {
+			t.Fatalf("unstable results %v", matches)
+		}
+	}
+	if m := s.Search(t.Context(), "shared/", "Two"); len(m) != 1 || m[0].ID != "two" {
+		t.Fatal(m)
+	}
+}

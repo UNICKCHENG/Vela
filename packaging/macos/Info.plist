@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+ <key>CFBundleName</key><string>Vela</string>
+ <key>CFBundleDisplayName</key><string>Vela</string>
+ <key>CFBundleExecutable</key><string>Vela</string>
+ <key>CFBundleIdentifier</key><string>local.vela.sync</string>
+ <key>CFBundlePackageType</key><string>APPL</string>
+ <key>CFBundleIconFile</key><string>Vela</string>
+ <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+ <key>CFBundleLocalizations</key>
+ <array><string>zh-Hans</string><string>zh-Hant</string><string>ja</string><string>ko</string><string>en</string></array>
+ <key>CFBundleVersion</key><string>1</string>
+ <key>CFBundleShortVersionString</key><string>0.1.0</string>
+ <key>NSHighResolutionCapable</key><true/>
+ <key>NSDocumentsFolderUsageDescription</key><string>读取并同步你在“文稿”中选择的文件夹。</string>
+ <key>NSDesktopFolderUsageDescription</key><string>读取并同步你在“桌面”中选择的文件夹。</string>
+ <key>NSDownloadsFolderUsageDescription</key><string>读取并同步你在“下载”中选择的文件夹。</string>
+</dict></plist>

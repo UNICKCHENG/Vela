@@ -1,0 +1,50 @@
+APP := build/Vela.app/Contents
+MYGO ?= mygo
+.PHONY: app dmg check check-macos try try-setup windows linux android ios notices
+app: NOTICE_TARGET := darwin/$(shell go env GOARCH)
+app: notices
+	mkdir -p $(APP)/MacOS $(APP)/Resources build/Vela.iconset
+	go build -trimpath -ldflags="-s -w" -o $(APP)/MacOS/Vela .
+	go run ./cmd/icon build/Vela.iconset
+	iconutil -c icns build/Vela.iconset -o $(APP)/Resources/Vela.icns
+	cp -R packaging/macos/*.lproj $(APP)/Resources/
+	cp build/LICENSE build/NOTICE.txt build/THIRD_PARTY.txt $(APP)/Resources/
+	cp packaging/macos/Info.plist $(APP)/Info.plist
+	plutil -lint $(APP)/Info.plist
+	codesign --force --sign - build/Vela.app
+	codesign --verify --strict build/Vela.app
+
+dmg: app
+	sh scripts/package-macos.sh
+
+check:
+	go vet ./...
+	go test -race ./...
+
+check-macos:
+	mkdir -p build/previews
+	go vet -tags rcloneinterop ./...
+	VELA_PREVIEW="$(CURDIR)/build/previews" VELA_SCALE=1 go test -tags rcloneinterop -count=1 ./...
+
+try: app
+	open -n build/Vela.app --args --local-test
+
+try-setup: app
+	open -n build/Vela.app --args --test-setup
+
+notices:
+	mkdir -p build
+	go run ./cmd/notices $(NOTICE_TARGET)
+	cp LICENSE docs/NOTICE.txt build/
+
+windows: notices
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o build/Vela.exe .
+
+linux: notices
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/vela-linux-amd64 .
+
+android: notices
+	$(MYGO) build -platform android/arm64 -debug
+
+ios: notices
+	$(MYGO) build -platform ios

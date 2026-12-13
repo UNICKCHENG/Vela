@@ -1,0 +1,188 @@
+// Package syncer plans, schedules and verifies folder synchronization.
+package syncer
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"vela/internal/engine"
+)
+
+type Status struct {
+	Spec
+	ID, State, Message   string
+	Done, Total, Updated int64
+	Locked               bool
+	Activity             *Activity `json:",omitempty"`
+}
+
+type Event struct {
+	At            int64
+	Name, Message string
+}
+
+type Task struct {
+	History []Event
+	Status
+	Marker  marker
+	LocalID string
+	Base    *Snapshot
+}
+
+type Service struct {
+	sources    []string
+	testRoot   string
+	mu         sync.Mutex
+	c          client
+	home       string
+	lock       *os.File
+	tasks      map[string]*Task
+	secrets    map[string]string
+	pending    map[string]Plan
+	cancel     map[string]context.CancelFunc
+	quit       chan struct{}
+	jobs       sync.WaitGroup
+	notify     func()
+	reschedule chan struct{}
+	writer     chan struct{}
+}
+
+func randomID() string {
+	var buf [16]byte
+	rand.Read(buf[:])
+	return hex.EncodeToString(buf[:])
+}
+
+func New(config, home string) (*Service, error) {
+	s := &Service{home: home, c: client{&engine.Accounts{File: config}}, writer: make(chan struct{}, 1), tasks: map[string]*Task{}, secrets: map[string]string{}, pending: map[string]Plan{}, cancel: map[string]context.CancelFunc{}, quit: make(chan struct{})}
+	if err := os.MkdirAll(home, 0700); err != nil {
+		return nil, err
+	}
+	info, err := os.Lstat(home)
+	if err != nil || !info.IsDir() || !privateDir(home, info) {
+		return nil, errors.New("任务目录必须为当前用户私有")
+	}
+	f, err := os.OpenFile(filepath.Join(home, "lock"), os.O_RDWR|os.O_CREATE, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if lockState(f) != nil {
+		f.Close()
+		return nil, errors.New("Vela 已在运行")
+	}
+	s.lock = f
+	if data, err := os.ReadFile(filepath.Join(home, "sources")); !os.IsNotExist(err) {
+		if err != nil || json.Unmarshal(data, &s.sources) != nil {
+			f.Close()
+			return nil, errors.New("同步记录损坏，已停止启动")
+		}
+	}
+	files, err := os.ReadDir(home)
+	if err != nil {
+		f.Close()
+		return nil, err
+	}
+	for _, item := range files {
+		if filepath.Ext(item.Name()) != ".json" {
+			continue
+		}
+		var t Task
+		b, err := os.ReadFile(filepath.Join(home, item.Name()))
+		// ue-perf-lint:ignore Each private task file contains one independent state record read at startup.
+		if err != nil || json.Unmarshal(b, &t) != nil || t.ID+".json" != item.Name() || len(t.ID) != 32 || validate(t.Spec) != nil {
+			f.Close()
+			return nil, errors.New("同步记录损坏，已停止启动")
+		}
+		if s.checkRoots(t.Spec, "") != nil {
+			f.Close()
+			return nil, errors.New("已保存的同步目录重叠")
+		}
+		if s.interrupted(t.ID) || t.State == "run" || t.State == "review" {
+			t.State = "pause"
+			t.Message = "上次任务未完成，请重新检查"
+		}
+		t.Locked = t.Crypt != ""
+		s.tasks[t.ID] = &t
+	}
+	return s, nil
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.notify = nil
+	close(s.quit)
+	for _, stop := range s.cancel {
+		stop()
+	}
+	s.mu.Unlock()
+	s.jobs.Wait()
+	s.c.Clear()
+	s.lock.Close()
+}
+
+func (s *Service) persist(t *Task) error {
+	return s.saveState(t.ID+".json", t)
+}
+
+func (s *Service) saveState(name string, value any) error {
+	f, err := os.CreateTemp(s.home, ".state-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = json.NewEncoder(f).Encode(value)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(f.Name(), filepath.Join(s.home, name))
+}
+
+// OnChange registers the UI wakeup for background work. It runs outside
+// the service lock and must post to the window thread.
+func (s *Service) OnChange(fn func()) {
+	s.mu.Lock()
+	s.notify = fn
+	s.mu.Unlock()
+}
+
+func (s *Service) changed() {
+	s.mu.Lock()
+	notify := s.notify
+	s.mu.Unlock()
+	if notify != nil {
+		notify()
+	}
+}
+
+func (s *Service) Statuses() []Status {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Status
+	for _, t := range s.tasks {
+		out = append(out, t.Status)
+	}
+	return out
+}
+
+func (s *Service) History() []Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var items []Event
+	for _, t := range s.tasks {
+		items = append(items, t.History...)
+	}
+	return items
+}

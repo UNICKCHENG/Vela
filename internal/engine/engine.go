@@ -1,0 +1,320 @@
+// Package engine is the only owner of the embedded rclone API.
+package engine
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rclone/rclone/backend/crypt"
+	_ "github.com/rclone/rclone/backend/drive"
+	"github.com/rclone/rclone/backend/dropbox"
+	_ "github.com/rclone/rclone/backend/local"
+	_ "github.com/rclone/rclone/backend/onedrive"
+	_ "github.com/rclone/rclone/backend/s3"
+	"github.com/rclone/rclone/fs"
+	"github.com/rclone/rclone/fs/accounting"
+	"github.com/rclone/rclone/fs/config/configmap"
+	"github.com/rclone/rclone/fs/config/obscure"
+	"github.com/rclone/rclone/fs/filter"
+	"github.com/rclone/rclone/fs/hash"
+)
+
+const Version = "v1.76.1"
+
+var (
+	ErrMissing = errors.New("云端目录不存在")
+	ErrIO      = errors.New("rclone 操作失败，请检查连接、访问权限和可用空间")
+	ErrChanged = errors.New("本地文件已变化，请重新检查")
+	ErrUnsafe  = errors.New("目录有重名或不支持的文件，无法安全同步")
+)
+
+func init() {
+	// Upstream error logs can contain request details. Surface only classified errors.
+	fs.GetConfig(context.Background()).LogLevel = fs.LogLevelEmergency
+}
+
+func Scope(ctx context.Context, id string) context.Context {
+	ctx, ci := fs.AddConfig(ctx)
+	ci.ConnectTimeout = fs.Duration(15 * time.Second)
+	ci.Timeout = fs.Duration(time.Minute)
+	ci.LowLevelRetries = 2
+	ci.MaxStatsGroups = 4
+	ci.AskPassword = false
+	return accounting.WithStatsGroup(ctx, id)
+}
+
+func classify(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, fs.ErrorDirNotFound), errors.Is(err, fs.ErrorObjectNotFound):
+		return ErrMissing
+	case errors.Is(err, os.ErrPermission), errors.Is(err, fs.ErrorPermissionDenied):
+		return os.ErrPermission
+	default:
+		return ErrIO
+	}
+}
+
+// Use registry defaults, never the process-wide config file, flags or environment.
+func options(kind string, values map[string]string, save func(string, string)) (*fs.RegInfo, configmap.Mapper, error) {
+	ri, err := fs.Find(kind)
+	if err != nil {
+		return nil, nil, ErrIO
+	}
+	// Keep rclone's option defaults. Drop its flag, environment and file
+	// providers before the first lookup, including the global config writer.
+	m := fs.ConfigMap(ri.Prefix, ri.Options, "", nil).
+		ClearGetters(configmap.PriorityNormal).
+		ClearGetters(configmap.PriorityConfig).
+		ClearSetters().
+		AddGetter(configmap.Simple(values), configmap.PriorityNormal)
+	if save != nil {
+		m.AddSetter(setter(save))
+	}
+	return ri, m, nil
+}
+
+type setter func(string, string)
+
+func (s setter) Set(k, v string) { s(k, v) }
+
+// Volume is an immutable view of a root. The cipher belongs to this view,
+// never to a global fs cache or a process-wide named crypt remote.
+type Volume struct {
+	backend   fs.Fs
+	base, dir string
+	cipher    *crypt.Cipher
+	plainData bool
+	local     string
+}
+
+func join(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	return a + "/" + b
+}
+
+func (v Volume) Sub(p string) Volume { v.dir = join(v.dir, p); return v }
+func (v Volume) key(p string, dir bool) string {
+	name := join(v.dir, p)
+	if v.cipher != nil && name != "" {
+		if dir {
+			name = v.cipher.EncryptDirName(name)
+		} else {
+			name = v.cipher.EncryptFileName(name)
+		}
+	}
+	return join(v.base, name)
+}
+
+func (v Volume) wrapped(values map[string]string) (Volume, error) {
+	if v.cipher != nil {
+		return Volume{}, ErrUnsafe
+	}
+	_, opts, e := options("crypt", values, nil)
+	if e != nil {
+		return Volume{}, e
+	}
+	cipher, e := crypt.NewCipher(opts)
+	if e != nil {
+		return Volume{}, ErrIO
+	}
+	return Volume{backend: v.backend, base: v.key("", true), cipher: cipher, plainData: values["no_data_encryption"] == "true"}, nil
+}
+
+func (v Volume) Encrypt(password, mode string) (Volume, error) {
+	opts, err := cryptOptions(password, mode)
+	if err != nil {
+		return Volume{}, err
+	}
+	return v.wrapped(opts)
+}
+
+func cryptOptions(password, mode string) (map[string]string, error) {
+	if password == "" || mode != "full" && mode != "content" {
+		return nil, ErrConfig
+	}
+	obscured, e := obscure.Obscure(password)
+	if e != nil {
+		return nil, ErrIO
+	}
+	nameMode := "standard"
+	if mode == "content" {
+		nameMode = "off"
+	}
+	return map[string]string{"password": obscured, "filename_encryption": nameMode}, nil
+}
+
+func (v Volume) Close(ctx context.Context) {
+	if v.backend != nil {
+		if shutdown := v.backend.Features().Shutdown; shutdown != nil {
+			_ = shutdown(ctx)
+		}
+	}
+}
+
+func connect(ctx context.Context, kind, root string, values map[string]string, save func(string, string)) (Volume, error) {
+	if err := ctx.Err(); err != nil {
+		return Volume{}, err
+	}
+	ri, m, e := options(kind, values, save)
+	if e != nil {
+		return Volume{}, e
+	}
+	f, e := ri.NewFs(ctx, "vela-"+kind+"-"+randomID(), root, m)
+	if e != nil {
+		return Volume{}, classify(ctx, e)
+	}
+	return Volume{backend: f}, nil
+}
+
+func Local(ctx context.Context, root string) (Volume, error) {
+	v, e := connect(ctx, "local", filepath.ToSlash(root), nil, nil)
+	v.local = root
+	return v, e
+}
+
+type Entry struct {
+	Path    string
+	IsDir   bool
+	Size    int64
+	ModTime string
+	Hashes  map[string]string
+}
+
+func (v Volume) contentEncrypted() bool { return v.cipher != nil && !v.plainData }
+func (v Volume) List(ctx context.Context, dir string, include func(string) bool) ([]Entry, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
+	base := v.key(dir, true)
+	rows, e := v.backend.List(ctx, base)
+	if e != nil {
+		return nil, classify(ctx, e)
+	}
+	seen := map[string]bool{}
+	out := make([]Entry, 0, len(rows))
+	for _, r := range rows {
+		if e := ctx.Err(); e != nil {
+			return nil, e
+		}
+		o, file := r.(fs.Object)
+		if _, folder := r.(fs.Directory); !file && !folder {
+			return nil, ErrUnsafe
+		}
+		name := path.Base(r.Remote())
+		if join(base, name) != r.Remote() {
+			return nil, ErrUnsafe
+		}
+		if v.cipher != nil {
+			if file {
+				name, e = v.cipher.DecryptFileName(name)
+			} else {
+				name, e = v.cipher.DecryptDirName(name)
+			}
+			if e != nil {
+				return nil, ErrUnsafe
+			}
+		}
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") || seen[name] {
+			return nil, ErrUnsafe
+		}
+		seen[name] = true
+		if include != nil && !include(join(dir, name)) {
+			continue
+		}
+		row := Entry{Path: join(dir, name), IsDir: !file}
+		if file {
+			row.Size = o.Size()
+			if v.contentEncrypted() {
+				row.Size, e = v.cipher.DecryptedSize(row.Size)
+				if e != nil {
+					return nil, ErrUnsafe
+				}
+			}
+			if include != nil {
+				row, e = v.describe(ctx, row, o)
+				if e != nil {
+					return nil, e
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	return out, ctx.Err()
+}
+
+func (v Volume) describe(ctx context.Context, row Entry, o fs.Object) (Entry, error) {
+	row.ModTime = o.ModTime(ctx).UTC().Format(time.RFC3339Nano)
+	if v.local == "" {
+		for _, h := range []hash.Type{hash.SHA256, dropbox.DbHashType, hash.MD5, hash.SHA1} {
+			if v.backend.Hashes().Contains(h) {
+				sum, e := o.Hash(ctx, h)
+				if e != nil && !errors.Is(e, hash.ErrUnsupported) {
+					return row, classify(ctx, e)
+				}
+				if sum != "" {
+					row.Hashes = map[string]string{h.String(): sum}
+					break
+				}
+			}
+		}
+		if len(row.Hashes) == 0 {
+			sum, e := v.Sum(ctx, row.Path)
+			if e != nil {
+				return row, e
+			}
+			row.Hashes = map[string]string{"SHA256": sum}
+		}
+	}
+	return row, ctx.Err()
+}
+
+func (v Volume) Stat(ctx context.Context, p string) (Entry, error) {
+	if e := ctx.Err(); e != nil {
+		return Entry{}, e
+	}
+	o, e := v.backend.NewObject(ctx, v.key(p, false))
+	if e != nil {
+		return Entry{}, classify(ctx, e)
+	}
+	size := o.Size()
+	if v.contentEncrypted() {
+		size, e = v.cipher.DecryptedSize(size)
+		if e != nil {
+			return Entry{}, ErrUnsafe
+		}
+	}
+	return v.describe(ctx, Entry{Path: p, Size: size}, o)
+}
+
+func Exclusions(patterns string) (func(string) bool, error) {
+	f, e := filter.NewFilter(nil)
+	if e != nil {
+		return nil, e
+	}
+	for _, s := range strings.Split(patterns, ",") {
+		if p := strings.TrimSpace(s); p != "" {
+			if e = f.Add(false, p); e != nil {
+				return nil, e
+			}
+			if e = f.Add(false, p+"/**"); e != nil {
+				return nil, e
+			}
+		}
+	}
+	return f.IncludeRemote, nil
+}

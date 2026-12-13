@@ -1,0 +1,113 @@
+name: macOS
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/images/**'
+  # No branch pushes. Merging a tested PR must not start another run.
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  check:
+    name: Core checks
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Check formatting and test the app
+        run: |
+          files=$(gofmt -l main.go cmd internal)
+          if [ -n "$files" ]; then
+            printf 'Run gofmt on these files\n%s\n' "$files"
+            exit 1
+          fi
+          go vet ./...
+          go test -short ./...
+      - name: Build a test installer on request
+        if: github.event_name == 'workflow_dispatch'
+        run: make dmg
+      - name: Save the verified installer
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-macos-arm64
+          path: |
+            build/Vela-*-macOS-arm64.dmg
+            build/Vela-*-macOS-arm64.dmg.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    name: Verify and release for Apple Silicon
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: macos-15
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Install the standalone rclone test fixture
+        working-directory: ${{ runner.temp }}
+        run: |
+          archive=rclone-v1.76.1-osx-arm64
+          curl --fail --silent --show-error --location --retry 3 \
+            "https://downloads.rclone.org/v1.76.1/$archive.zip" -o "$archive.zip"
+          echo "f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292  $archive.zip" | shasum -a 256 -c -
+          unzip -q "$archive.zip" "$archive/rclone"
+          chmod +x "$archive/rclone"
+          echo "$PWD/$archive" >> "$GITHUB_PATH"
+      - name: Check dependencies, concurrency and rclone compatibility
+        run: |
+          go mod verify
+          GOFLAGS=-race make check-macos
+      - name: Build, sign and verify the disk image
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: make dmg
+      - name: Verify the tag and publish the tested DMG
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        working-directory: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg="Vela-${TAG#v}-macOS-arm64.dmg"
+          shasum -a 256 "$dmg" | diff - "$dmg.sha256"
+          commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          if [[ "$commit" != "$GITHUB_SHA" ]]; then
+            echo 'The release tag no longer points to the tested commit.' >&2
+            exit 1
+          fi
+          flags=(--verify-tag --generate-notes)
+          if [[ "$TAG" == *-* ]]; then
+            flags+=(--prerelease --latest=false)
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
+            --title "Vela $TAG" \
+            --notes "Apple Silicon only. This build is ad hoc signed and has not been notarized by Apple. Download both files and run \`shasum -a 256 -c $dmg.sha256\` before opening the disk image." \
+            "$dmg" "$dmg.sha256"

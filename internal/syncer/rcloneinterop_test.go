@@ -1,0 +1,67 @@
+//go:build rcloneinterop
+
+package syncer
+
+import (
+	"os/exec"
+	"path/filepath"
+	"testing"
+
+	"vela/internal/engine"
+)
+
+// Only this opt-in interoperability test executes the user's rclone.
+// Use an isolated home, explicit config and synthetic passwords throughout.
+func TestStandaloneRclone(t *testing.T) {
+	for _, mode := range []string{"full", "content"} {
+		t.Run(mode, func(t *testing.T) {
+			s, _, _ := portableFixture(t, mode)
+			dir := t.TempDir()
+			file := filepath.Join(dir, "rclone.conf")
+			data, err := s.ExportConfig(true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = s.SaveExport(file, data); err != nil {
+				t.Fatal(err)
+			}
+			cli := func(args ...string) {
+				cmd := exec.CommandContext(t.Context(), "rclone", append([]string{"--config", file, "--ask-password=false", "--retries=1"}, args...)...)
+				cmd.Env = []string{"HOME=" + dir, "RCLONE_CONFIG_PASS=" + fixturePass}
+				if err := cmd.Run(); err != nil {
+					t.Fatal(args[0], err)
+				}
+			}
+			dest := filepath.Join(dir, "plain")
+			cli("copy", "Vela-Photos:data", dest)
+			if read(t, filepath.Join(dest, "旅行.txt")) != "original" {
+				t.Fatal("restore failed")
+			}
+			write(t, filepath.Join(dest, "new.txt"), "from standalone rclone")
+			cli("copyto", filepath.Join(dest, "new.txt"), "Vela-Photos:data/new.txt")
+			cli("config", "create", "Additional", "s3", "provider", "AWS", "access_key_id", "fixture-key", "secret_access_key", "fixture-secret", "--non-interactive")
+			// Read a fresh copy after the CLI has rewritten the encrypted config.
+			profiles, err := engine.ReadProfiles(file, fixturePass, false)
+			if err != nil || len(profiles) != 1 || profiles["Additional"]["access_key_id"] != "fixture-key" {
+				t.Fatal("could not import rclone changes", err)
+			}
+			imported := engine.Accounts{File: filepath.Join(dir, "new-device.conf")}
+			if err := imported.Add(profiles, "new device password"); err != nil {
+				t.Fatal(err)
+			}
+			a := engine.Accounts{File: file, Test: true}
+			if _, err = a.List(t.Context(), fixturePass); err != nil {
+				t.Fatal(err)
+			}
+			v, err := a.Open(t.Context(), "Vela-Photos")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer v.Close(t.Context())
+			b, err := v.Read(t.Context(), "data/new.txt", 64)
+			if err != nil || string(b) != "from standalone rclone" {
+				t.Fatal("reverse read", err)
+			}
+		})
+	}
+}

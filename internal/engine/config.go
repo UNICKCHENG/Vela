@@ -1,0 +1,211 @@
+package engine
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"errors"
+	"io"
+	"maps"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/rclone/rclone/fs/fspath"
+	"github.com/unknwon/goconfig"
+	"golang.org/x/crypto/nacl/secretbox"
+	"golang.org/x/text/unicode/norm"
+)
+
+var (
+	ErrLocked      = errors.New("无法解锁，请检查密码。")
+	ErrConfig      = errors.New("无法读取连接，请检查配置文件。")
+	ErrUnsupported = errors.New("请先配置支持的 rclone 云存储")
+	ErrDuplicate   = errors.New("已有同名连接，请使用其他名称。")
+)
+
+func ValidName(name string) bool { return fspath.CheckConfigName(name) == nil }
+
+func randomID() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
+
+type Cloud struct{ Name, Type string }
+type Profiles map[string]map[string]string
+
+const header = "RCLONE_ENCRYPT_V0:"
+
+func key(pass string) [32]byte {
+	return sha256.Sum256([]byte("[" + norm.NFKC.String(pass) + "][rclone-config]"))
+}
+
+// Decode rclone's documented V0 envelope locally. Never invoke password_command,
+// read rclone environment settings, or change rclone's global encryption key.
+func ReadProfiles(file, pass string, test bool) (Profiles, error) {
+	f, e := os.Open(file)
+	if e != nil {
+		return nil, ErrConfig
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, 8<<20))
+	if e != nil || len(b) >= 8<<20 {
+		return nil, ErrConfig
+	}
+	for len(b) > 0 {
+		line, rest, _ := bytes.Cut(b, []byte("\n"))
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 || line[0] == '#' || line[0] == ';' {
+			b = rest
+			continue
+		}
+		if string(line) == header {
+			data, err := base64.StdEncoding.DecodeString(string(bytes.TrimSpace(rest)))
+			if err != nil || len(data) < 40 {
+				return nil, ErrConfig
+			}
+			if pass == "" {
+				return nil, ErrLocked
+			}
+			k := key(pass)
+			var ok bool
+			b, ok = secretbox.Open(nil, data[24:], (*[24]byte)(data[:24]), &k)
+			if !ok {
+				return nil, ErrLocked
+			}
+		}
+		break
+	}
+	cfg, e := goconfig.LoadFromReader(bytes.NewReader(b))
+	if e != nil {
+		return nil, ErrConfig
+	}
+	result := Profiles{}
+	for _, name := range cfg.GetSectionList() {
+		if !ValidName(name) {
+			continue
+		}
+		values, err := cfg.GetSection(name)
+		if err != nil {
+			return nil, ErrConfig
+		}
+		if !supported(values, test) {
+			continue
+		}
+		result[name] = values
+	}
+	for name, values := range result {
+		if values["type"] == "crypt" {
+			base, p, ok := strings.Cut(values["remote"], ":")
+			if !ok || result[base] == nil || result[base]["type"] == "crypt" || !safePrefix(p) {
+				delete(result, name)
+			}
+		}
+	}
+	return result, nil
+}
+
+func safePrefix(p string) bool {
+	return p == "" || !path.IsAbs(p) && p != "." && p != ".." && !strings.HasPrefix(p, "../") && path.Clean(p) == p && !strings.ContainsAny(p, ":\\\r\n\x00")
+}
+
+func supported(m map[string]string, test bool) bool {
+	if m["type"] == "alias" {
+		return test && filepath.IsAbs(m["remote"])
+	}
+	for k, v := range m {
+		if v == "" {
+			continue
+		}
+		if strings.Contains(k, "command") || strings.HasSuffix(k, "_file") || k == "env_auth" && v != "false" || k == "profile" || k == "role_arn" || k == "use_msi" && v != "false" || k == "service_account_credentials" || k == "client_credentials" && v != "false" {
+			return false
+		}
+	}
+	switch m["type"] {
+	case "drive", "onedrive", "dropbox":
+		for _, k := range []string{"auth_url", "token_url", "endpoint", "root_url", "upload_url", "client_credentials_endpoint"} {
+			if m[k] != "" {
+				return false
+			}
+		}
+		return true
+	case "crypt":
+		return m["pass_bad_blocks"] != "true" && m["show_mapping"] != "true"
+	case "s3":
+		if m["endpoint"] != "" {
+			u, e := url.Parse(m["endpoint"])
+			if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+				return false
+			}
+		}
+		return m["access_key_id"] != "" && m["secret_access_key"] != ""
+	}
+	return false
+}
+
+func (p Profiles) hasName(name string) bool {
+	for existing := range p {
+		if strings.EqualFold(name, existing) {
+			return true
+		}
+	}
+	return false
+}
+
+func (p Profiles) Clouds() []Cloud {
+	var out []Cloud
+	for _, name := range slices.Sorted(maps.Keys(p)) {
+		out = append(out, Cloud{name, p[name]["type"]})
+	}
+	return out
+}
+
+func (p Profiles) encode(pass string) ([]byte, error) {
+	if strings.TrimSpace(pass) == "" {
+		return nil, ErrLocked
+	}
+	cfg, e := goconfig.LoadFromReader(strings.NewReader(""))
+	if e != nil {
+		return nil, ErrConfig
+	}
+	for name, values := range p {
+		for k, v := range values {
+			if strings.ContainsAny(k+v, "\r\n\x00") {
+				return nil, ErrConfig
+			}
+			cfg.SetValue(name, k, v)
+		}
+	}
+	var data bytes.Buffer
+	if goconfig.SaveConfigData(cfg, &data) != nil {
+		return nil, ErrConfig
+	}
+	var nonce [24]byte
+	rand.Read(nonce[:])
+	k := key(pass)
+	box := secretbox.Seal(nonce[:], data.Bytes(), &nonce, &k)
+	return []byte(header + "\n" + base64.StdEncoding.EncodeToString(box) + "\n"), nil
+}
+
+func (p Profiles) Write(file, pass string) error {
+	encoded, e := p.encode(pass)
+	if e != nil {
+		return e
+	}
+	f, e := os.CreateTemp(filepath.Dir(file), ".accounts-*")
+	if e != nil {
+		return ErrConfig
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(encoded)
+	if e == nil {
+		e = f.Sync()
+	}
+	ce := f.Close()
+	if e != nil || ce != nil || os.Rename(f.Name(), file) != nil {
+		return ErrConfig
+	}
+	return nil
+}

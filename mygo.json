@@ -1,0 +1,14 @@
+{
+  "name": "Vela",
+  "identifier": "local.vela.sync",
+  "version": "0.1.0",
+  "out": "build/mobile",
+  "resources": ["LICENSE", "docs/NOTICE.txt", "build/THIRD_PARTY.txt"],
+  "ios": {
+    "distribution": "unsigned",
+    "infoPlist": {
+      "UIFileSharingEnabled": true,
+      "LSSupportsOpeningDocumentsInPlace": true
+    }
+  }
+}
