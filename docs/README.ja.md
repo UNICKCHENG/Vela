@@ -13,7 +13,9 @@ Vela は [MyGo](https://mygo.run/) で開発したネイティブアプリです
 
 **開発プレビュー版 · macOS を中心に開発中 · [MIT ライセンス](../LICENSE)**
 
-Apple シリコン搭載の Mac では、GitHub の [Releases](https://github.com/UNICKCHENG/Vela/releases) で公開された DMG と対応する `.sha256` ファイルをダウンロードできます。保存先で `shasum -a 256 -c Vela-0.1.1-macOS-arm64.dmg.sha256` を実行し、チェックサムを確認してください。ファイル名は実際のものに置き換えます。プレビュー版はアドホック署名のみで、Apple の公証は受けていません。
+Apple シリコン搭載の Mac では、GitHub の [Releases](https://github.com/UNICKCHENG/Vela/releases) で公開された DMG と対応する `.sha256` ファイルをダウンロードできます。保存先で `shasum -a 256 -c Vela-0.1.3-macOS-arm64.dmg.sha256` を実行し、チェックサムを確認してください。ファイル名は実際のものに置き換えます。プレビュー版はアドホック署名のみで、Apple の公証は受けていません。
+
+Vela は 1 日に 1 回、正式版の更新を確認します。「設定」で自動確認をオフにしたり、「アップデートを確認」で今すぐ確認したりできます。非公開リポジトリの場合は、アクセス権のあるアカウントで GitHub CLI にログインするか、GitHub のリンクから手動でダウンロードしてください。アプリ内でダウンロードした DMG は自動で検証されます。DMG を開き、同期が完了したら Vela を終了し、新しい Vela を「アプリケーション」にドラッグして置き換えます。
 
 ## クラウドに接続せずに試す
 

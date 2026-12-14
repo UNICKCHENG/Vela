@@ -74,6 +74,7 @@ func Run() {
 }
 
 type app struct {
+	updates               *updates
 	lifetime              context.Context
 	jobs                  sync.WaitGroup
 	lang                  *ui.Signal[string]
@@ -93,7 +94,7 @@ type app struct {
 }
 
 func newApp(engine *syncer.Service) *app {
-	return &app{lifetime: context.Background(), configLocked: ui.NewSignal(false), lang: ui.NewSignal(languages[0]), fallback: languages[0], core: engine, loading: ui.NewSignal(engine != nil), page: ui.NewSignal("home"), dialog: ui.NewSignal(""), warning: ui.NewSignal(""), filter: ui.NewSignal(0), collapsed: ui.NewSignal(false),
+	return &app{updates: newUpdates(), lifetime: context.Background(), configLocked: ui.NewSignal(false), lang: ui.NewSignal(languages[0]), fallback: languages[0], core: engine, loading: ui.NewSignal(engine != nil), page: ui.NewSignal("home"), dialog: ui.NewSignal(""), warning: ui.NewSignal(""), filter: ui.NewSignal(0), collapsed: ui.NewSignal(false),
 		tasks: ui.NewSignalFunc([]syncer.Status{}, slices.Equal[[]syncer.Status]), clouds: ui.NewSignalFunc([]syncer.Cloud{}, slices.Equal[[]syncer.Cloud])}
 }
 

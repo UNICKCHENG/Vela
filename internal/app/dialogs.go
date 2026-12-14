@@ -71,6 +71,8 @@ func (a *app) sheet(kind string, panel ui.Element) {
 	}
 	action, id, _ := strings.Cut(kind, ":")
 	if action == "settings" {
+		panel.Style(s.Width(584), s.MaxWidth(584), s.Padding(22, 24, 24, 24), s.Gap(16), s.Radius(20),
+			s.Background(s.LightDark(s.Hex("#f5f6f8"), s.Hex("#1c1e23"))))
 		a.settings()
 		return
 	}

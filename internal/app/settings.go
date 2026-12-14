@@ -18,62 +18,89 @@ func (a *app) label(key string) func() string {
 }
 
 func (a *app) settings() {
-	ui.Row().Style(row).Children(func() {
+	ui.Row().Style(row, s.Padding(0, 2, 2, 2)).Children(func() {
 		ui.Text(a.label("settings")).Style(s.FontSize(21), s.FontWeight(s.Bold))
 		ui.Spacer()
-		ui.PrimaryButton(a.label("done")).Style(s.MinWidth(72), s.Height(30), s.Radius(9)).OnClick(a.close)
+		ui.PrimaryButton(a.label("done")).Style(s.MinWidth(66), s.Height(29), s.Radius(9)).OnClick(a.close)
 	})
-	ui.Column().Style(s.Gap(22), s.Padding(6, 0, 0, 0)).Children(func() {
-		ui.Column().Style(s.Gap(9)).Children(func() {
-			ui.Text(a.label("appearance")).Style(strong)
+	settingsGroup(func() {
+		ui.Row().Style(row, s.Padding(14, 0, 12, 0)).Children(func() {
+			ui.Text(a.label("appearance")).Style(settingLabel, s.Margin(0, 0, 18, 0))
 			a.themeSetting()
 		})
-		ui.Column().Style(s.Gap(9)).Children(func() {
-			ui.Text(a.label("language")).Style(strong)
-			a.languageSetting()
+		ui.Divider()
+		ui.Row().Style(row, s.Height(62)).Children(func() {
+			ui.Text(a.label("language")).Style(settingLabel)
+			ui.Column().Style(grow, s.Basis(0)).Children(a.languageSetting)
 		})
-		a.about()
 	})
+	if a.testRoot == "" {
+		settingsGroup(func() {
+			ui.Row().Style(row, s.Height(50)).Children(func() {
+				ui.Text(a.label("vaultPass")).Style(s.FontSize(14), grow)
+				ui.Show(a.configLocked, func() {
+					preferenceButton(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
+				}, func() {
+					preferenceButton(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
+				})
+			})
+			ui.Show(func() bool { return !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
+				ui.Divider()
+				ui.Row().Style(row, s.Height(50)).Children(func() {
+					ui.Text(a.label("rcloneConfig")).Style(s.FontSize(14), grow)
+					preferenceButton(a.label("exportConfig"), func() { a.dialog.Set("export") })
+				})
+			})
+		})
+	}
+	settingsGroup(a.about)
+}
+
+var settingLabel = s.Of(s.Width(92), s.NoShrink(true), s.FontSize(14))
+
+func settingsGroup(content func()) {
+	ui.Column().Style(s.Radius(14), s.Padding(0, 16),
+		s.Background(s.LightDark(s.Hex("#ffffff"), s.Hex("#292c32"))),
+		s.BorderWidth(1), s.BorderColor(s.LightDark(s.Hex("#e5e7eb"), s.Hex("#383a41")))).Children(content)
+}
+
+func preferenceButton(label func() string, click func()) {
+	ui.Button(label).Style(s.FontSize(13), s.Height(28), s.Padding(0, 12), s.NoShrink(true), s.Radius(8),
+		s.BorderWidth(0), s.Background(s.LightDark(s.Hex("#eff1f4"), s.Hex("#3d4047"))),
+		s.Hover(s.Background(s.LightDark(s.Hex("#e5e8ed"), s.Hex("#4a4d54")))),
+		s.Pressed(s.Background(s.LightDark(s.Hex("#dce0e6"), s.Hex("#555861")))), selectionMotion).OnClick(click)
 }
 
 func (a *app) about() {
 	info := currentBuild()
-	panel := s.LightDark(s.Hex("#f5f6f8"), s.Hex("#24262c"))
-	ui.Column().Style(s.Radius(14), s.Padding(0, 14), s.Background(panel)).Children(func() {
-		aboutRow("vela", "Vela", info.label(), func() string { return info.system }, func() { a.copyVersion(info) })
-		ui.Divider().Style(s.Margin(0, 0, 0, 40))
-		aboutRow("cloud", "rclone", engine.Version, a.label("embedded"), func() {
-			ui.Show(func() bool { return a.testRoot == "" && !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
-				settingsAction(a.label("exportConfig"), func() { a.dialog.Set("export") })
+	ui.Row().Style(row, s.MinHeight(78), s.Padding(9, 0), s.Gap(13)).Children(func() {
+		icon("vela", 36, blue)
+		ui.Column().Style(grow, s.Gap(2)).Children(func() {
+			ui.Row().Style(row, s.Gap(7)).Children(func() {
+				ui.Text("Vela").Style(s.FontSize(16), s.FontWeight(s.Bold))
+				ui.Text(info.label()).Style(muted, compact).Tooltip(info.label())
+				a.copyVersion(info)
 			})
-		})
-		if a.testRoot == "" {
-			ui.Divider().Style(s.Margin(0, 0, 0, 40))
-			ui.Row().Style(row, s.Height(48), s.Gap(12)).Children(func() {
-				ui.Box().Style(s.Width(28), s.Align(s.Center)).Children(func() { icon("lock", 19, blue) })
-				ui.Text(a.label("vaultPass")).Style(strong, grow)
-				ui.Show(a.configLocked, func() {
-					settingsAction(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
-				}, func() {
-					settingsAction(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
+			ui.Row().Style(row, s.Gap(7)).Children(func() {
+				ui.Text(info.system).Style(muted)
+				ui.Text("·").Style(muted)
+				ui.Row().Style(row, s.Gap(4)).Tooltip(a.label("embedded")).Children(func() {
+					ui.Text("rclone").Style(muted)
+					ui.Text(engine.Version).Style(muted)
 				})
 			})
+			if a.canUpdate() {
+				ui.Show(func() bool { return a.updates.state.Get().message != "" }, a.updateStatus)
+			}
+		})
+		if a.canUpdate() {
+			a.updateAction()
 		}
 	})
-}
-
-func aboutRow(symbol, name, version string, detail func() string, action func()) {
-	ui.Row().Style(row, s.MinHeight(65), s.Gap(12), s.Padding(10, 0)).Children(func() {
-		ui.Box().Style(s.Width(28), s.Align(s.Center), s.NoShrink(true)).Children(func() { icon(symbol, 24, blue) })
-		ui.Column().Style(grow, s.Gap(4)).Children(func() {
-			ui.Row().Style(row, s.Gap(8)).Children(func() {
-				ui.Text(name).Style(strong, s.NoShrink(true))
-				ui.Text(version).Style(muted, compact, grow).Tooltip(version)
-			})
-			ui.Text(detail).Style(muted)
-		})
-		action()
-	})
+	if a.canUpdate() {
+		ui.Divider()
+		a.updateSetting()
+	}
 }
 
 func settingsAction(label func() string, click func()) {
@@ -92,7 +119,16 @@ func (a *app) copyVersion(info buildDetails) {
 			reset()
 		}
 	})
-	settingsAction(func() string { a.lang.Get(); return a.tr(feedback.Get()) }, func() {
+	label := func() string { a.lang.Get(); return a.tr(feedback.Get()) }
+	ui.Row().Style(row, s.Height(25), s.MinWidth(25), s.Justify(s.Center), s.Radius(6),
+		s.Hover(s.Background(s.Palette.SurfaceHover)), selectionMotion).
+		Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).Children(func() {
+		ui.Show(func() bool { return feedback.Get() == "copyVersion" }, func() {
+			icon("copy", 14, s.Palette.TextMuted)
+		}, func() {
+			ui.Text(label).Style(muted)
+		})
+	}).OnClick(func() {
 		ctx.WriteClipboardThen(info.report(), func(err error) {
 			if err != nil {
 				feedback.Set("copyFailed")
@@ -149,17 +185,22 @@ func (a *app) themeSetting() {
 	sources := []mygo.ThemeSource{mygo.ThemeSystem, mygo.ThemeLight, mygo.ThemeDark}
 	selected := ui.NewSignal(slices.Index(sources, source))
 	parts := ui.SegmentedBase(selected)
-	parts.Group.Style(s.Gap(12)).Label(a.label("appearance")).Children(func() {
+	parts.Group.Style(grow, s.Basis(0), s.Gap(12)).Label(a.label("appearance")).Children(func() {
 		for i, key := range []string{"system", "light", "dark"} {
 			parts.Segment().Label(a.label(key)).Style(
-				s.Direction(s.Vertical), s.Align(s.Stretch), grow, s.Basis(0), s.Gap(7),
-				s.Padding(3, 3, 7, 3), s.Radius(14), s.BorderWidth(2), s.BorderColor(s.Transparent),
-				s.Hover(s.Background(s.Palette.SurfaceHover)),
-				s.Checked(s.BorderColor(blue), s.TextColor(blue), s.Background(s.RGBA(65, 146, 249, .055))),
+				s.Direction(s.Vertical), s.Align(s.Stretch), grow, s.Basis(0), s.Gap(5),
+				s.Radius(11),
+				s.Hover(s.TextColor(blue)), s.Checked(s.TextColor(blue)),
 				selectionMotion,
 			).Children(func() {
-				themePreview(sources[i])
-				ui.Text(a.label(key)).PassThrough(true).Style(s.AlignSelf(s.Center), s.FontSize(13))
+				ui.Box().PassThrough(true).Style(s.Padding(3), s.Radius(11), s.BorderWidth(2), selectionMotion,
+					s.Dynamic(func() s.Attr {
+						if selected.Get() == i {
+							return s.BorderColor(blue)
+						}
+						return s.BorderColor(s.Transparent)
+					})).Children(func() { themePreview(sources[i]) })
+				ui.Text(a.label(key)).PassThrough(true).Style(s.AlignSelf(s.Center), s.FontSize(12))
 			})
 		}
 	})
@@ -171,18 +212,44 @@ func (a *app) themeSetting() {
 }
 
 func themePreview(source mygo.ThemeSource) {
-	const height = 72
+	const height = 54
 	scene := func(dark bool) {
 		if dark {
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Height(height), s.Width(s.Fill), s.Background(s.Hex("#192e48")))
 		}
-		ui.Image(lakes[dark]).Fit(ui.FillBox).PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Right(-45), s.Height(height), s.Width(height*4))
+		ui.Image(lakes[dark]).Fit(ui.FillBox).PassThrough(true).Style(s.Position(s.Absolute), s.Top(0), s.Right(-34), s.Height(height), s.Width(height*4))
+		previewWindow(dark)
 	}
-	ui.Box().PassThrough(true).Style(s.Height(height), s.Radius(9), s.Overflow(s.Clip), s.Background(s.Hex("#e8f5ff"))).Children(func() {
+	ui.Box().PassThrough(true).Style(s.Height(height), s.Radius(6), s.Overflow(s.Clip), s.Background(s.Hex("#e8f5ff"))).Children(func() {
 		scene(source == mygo.ThemeDark)
 		if source == mygo.ThemeSystem {
 			// The right half shows the same crop as the full dark preview.
 			ui.Box().PassThrough(true).Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Height(height), s.Width(s.Percent(50)), s.Overflow(s.Clip)).Children(func() { scene(true) })
 		}
+	})
+}
+
+func previewWindow(dark bool) {
+	// Anchor both halves of the system preview to the same window.
+	surface, sidebar, ink := s.Hex("#ffffffef"), s.Hex("#e4eaf3"), s.Hex("#96a5bd")
+	if dark {
+		surface, sidebar, ink = s.Hex("#282d3bf5"), s.Hex("#373d4c"), s.Hex("#77839b")
+	}
+	ui.Row().PassThrough(true).Style(s.Position(s.Absolute), s.Right(42), s.Top(10), s.Width(60), s.Height(34),
+		s.Radius(4), s.Overflow(s.Clip), s.Background(surface),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 5, Color: s.RGBA(13, 32, 54, .26)})).Children(func() {
+		ui.Column().PassThrough(true).Style(s.Width(20), s.Height(s.Fill), s.Background(sidebar), s.Padding(4, 3), s.Gap(5)).Children(func() {
+			ui.Row().PassThrough(true).Style(s.Gap(2)).Children(func() {
+				for _, color := range []string{"#fc675f", "#ffbc40", "#35c759"} {
+					ui.Box().PassThrough(true).Style(s.Width(3), s.Height(3), s.Radius(2), s.Background(s.Hex(color)))
+				}
+			})
+			ui.Box().PassThrough(true).Style(s.Height(4), s.Radius(1), s.Background(s.Hex("#579bff")))
+		})
+		ui.Column().PassThrough(true).Style(grow, s.Gap(4), s.Padding(6, 5)).Children(func() {
+			for i, w := range []float32{16, 30, 23} {
+				ui.Box().PassThrough(true).Style(s.Width(w), s.Height(2), s.Radius(1), s.Background(ink), s.Opacity([]float32{.85, .42, .42}[i]))
+			}
+		})
 	})
 }

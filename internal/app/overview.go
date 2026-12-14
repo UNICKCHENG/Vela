@@ -29,6 +29,9 @@ func (a *app) view() {
 		a.phoneView()
 		return
 	}
+	if a.win != nil && a.canUpdate() {
+		a.scheduleUpdates(c)
+	}
 	ui.Shortcut(ui.Cmd, ui.KeyK, func() {
 		if a.dialog.Peek() == "" {
 			a.dialog.Set("search")
@@ -242,8 +245,17 @@ func (a *app) sidebar() {
 		})
 		ui.Divider()
 		ui.Row().Style(row, s.Padding(12, 6, 0, 12)).Children(func() {
-			icon("monitor", 15, s.Palette.TextMuted)
-			ui.Text(a.label("device")).Style(muted)
+			ui.Show(func() bool { return a.canUpdate() && a.updates.state.Get().release != nil }, func() {
+				settingsAction(func() string {
+					if r := a.updates.state.Get().release; r != nil {
+						return "↑ Vela " + r.Version
+					}
+					return ""
+				}, func() { a.dialog.Set("settings") })
+			}, func() {
+				icon("monitor", 15, s.Palette.TextMuted)
+				ui.Text(a.label("device")).Style(muted)
+			})
 			ui.Spacer()
 			ib("settings", a.tr("settings"), func() { a.dialog.Set("settings") })
 		})

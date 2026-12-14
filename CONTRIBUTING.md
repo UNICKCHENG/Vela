@@ -63,6 +63,8 @@ For sync changes, add a regression test beside the affected code. Use the same `
 
 For UI changes, check the 930 × 620 desktop window, keyboard navigation, light and dark appearance, and all five languages. For documentation changes, check relative links and preview the rendered Markdown.
 
+To test the updater against the latest published Apple Silicon DMG, run `VELA_TEST_RELEASE=1 go test -count=1 -run TestPublishedInstaller ./internal/update`. This optional test downloads and verifies the installer in a temporary directory without opening it. Private releases require an authenticated GitHub CLI with repository access. Normal tests use local fixtures.
+
 ## Continuous integration
 
 The read-only [CI workflow](.github/workflows/ci.yml) handles pull requests and manual test builds. The [Release workflow](.github/workflows/release.yml) runs independently on version tags. Each eligible event uses one Apple Silicon runner. Go dependencies and build outputs are cached.
