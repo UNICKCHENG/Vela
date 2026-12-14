@@ -4,7 +4,8 @@ MYGO ?= mygo
 app: NOTICE_TARGET := darwin/$(shell go env GOARCH)
 app: notices
 	mkdir -p $(APP)/MacOS $(APP)/Resources build/Vela.iconset
-	go build -trimpath -ldflags="-s -w" -o $(APP)/MacOS/Vela .
+	version=$$(sh scripts/version.sh) && \
+	    go build -trimpath -ldflags="-s -w -X vela/internal/app.appVersion=$$version" -o $(APP)/MacOS/Vela .
 	go run ./cmd/icon build/Vela.iconset
 	iconutil -c icns build/Vela.iconset -o $(APP)/Resources/Vela.icns
 	cp -R packaging/macos/*.lproj $(APP)/Resources/

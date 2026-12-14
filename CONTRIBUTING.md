@@ -6,7 +6,7 @@ A useful contribution can be as small as a reproducible sync issue, a clearer bu
 
 ## Report a problem
 
-Search existing issues first. If you open a new one, include the Vela version, operating system, CPU architecture and storage provider. For a sync issue, describe the direction, schedule, encryption mode and which side changed. Give the shortest steps you can reproduce, followed by the expected and actual results.
+Search existing issues first. For a new issue, choose **Settings → Copy Version Info** in Vela and paste the result. It includes the app version, short Git revision when available, macOS version, CPU architecture, rclone, MyGo and Go versions. A `-dirty` suffix indicates local edits at build time. Mention the storage provider separately. For a sync issue, describe the direction, schedule, encryption mode and which side changed. Give the shortest steps you can reproduce, followed by the expected and actual results.
 
 Use temporary files and invented names. Remove account names, private paths, bucket names and identifying details from screenshots. Never attach a real `rclone.conf`, account vault, configuration export, token, callback URL or password.
 
@@ -72,7 +72,7 @@ For a test installer, select **Actions → macOS → Run workflow** and choose a
 
 ## Publish a macOS release
 
-Only the tag job has write access. It verifies the Go modules and runs `GOFLAGS=-race make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in the workflow along with the module and displayed engine version. The same job builds and verifies the Apple Silicon DMG, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with generated notes, the installer and its SHA-256 file.
+Only the tag job has write access. It verifies the Go modules and runs `GOFLAGS=-race make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in the workflow along with the Go module. The same job builds and verifies the Apple Silicon DMG, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with generated notes, the installer and its SHA-256 file.
 
 1. Set `version` in [mygo.json](mygo.json) and `CFBundleShortVersionString` in [Info.plist](packaging/macos/Info.plist) to the same numeric version. Merge the change and check out the exact commit you intend to release.
 2. Test the package locally with `RELEASE_TAG=v0.1.0-rc.1 make dmg`, substituting the intended tag. A tag must match the numeric version. Append `-alpha.1`, `-beta.1` or `-rc.1` for a numbered prerelease. Prereleases are excluded from Latest.

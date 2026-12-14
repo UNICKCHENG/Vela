@@ -24,7 +24,7 @@ import (
 	"github.com/rclone/rclone/fs/hash"
 )
 
-const Version = "v1.76.1"
+var Version = fs.VersionTag
 
 var (
 	ErrMissing = errors.New("云端目录不存在")
