@@ -29,10 +29,13 @@ func TestImportProtectedCopy(t *testing.T) {
 	}
 	a := Accounts{File: filepath.Join(dir, "accounts.conf")}
 	const pass = "vault password"
-	if e = a.Add(p, pass); e != nil {
+	if e = a.SetPassword("", pass); e != nil {
 		t.Fatal(e)
 	}
-	if e = a.Add(p, pass); !errors.Is(e, ErrDuplicate) {
+	if e = a.Add(p); e != nil {
+		t.Fatal(e)
+	}
+	if e = a.Add(p); !errors.Is(e, ErrDuplicate) {
 		t.Fatal(e)
 	}
 	a.Clear()
@@ -225,5 +228,62 @@ func TestS3Profiles(t *testing.T) {
 		if _, err := S3Profile("S3", "auto", "key", "secret", endpoint, true); err != ErrEndpoint {
 			t.Fatal("invalid endpoint accepted", endpoint)
 		}
+	}
+}
+
+func TestVaultPasswordLifecycle(t *testing.T) {
+	const old, next = "original password", "replacement password"
+	a := &Accounts{File: filepath.Join(t.TempDir(), "accounts.conf")}
+	drive := Profiles{"Drive": {"type": "drive", "scope": "drive.file", "token": "test fixture"}}
+	if err := a.Add(drive); !errors.Is(err, ErrLocked) {
+		t.Fatal("saved credentials before initialization", err)
+	}
+	if err := a.SetPassword("", "short"); err == nil {
+		t.Fatal("accepted short password")
+	}
+	if err := a.SetPassword("", old); err != nil {
+		t.Fatal(err)
+	}
+	a.Clear()
+	if _, err := a.List(t.Context(), ""); !errors.Is(err, ErrLocked) {
+		t.Fatal("empty vault did not lock", err)
+	}
+	if err := a.SetPassword("", next); !errors.Is(err, ErrLocked) {
+		t.Fatal("overwrote existing vault", err)
+	}
+	if clouds, err := a.List(t.Context(), old); err != nil || len(clouds) != 0 {
+		t.Fatal("empty vault did not unlock", err)
+	}
+	if err := a.Add(drive); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Add(Profiles{"Archive": {"type": "crypt", "remote": "Drive:archive", "password": "fixture-key"}}); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(a.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"", "wrong password"} {
+		if err := a.SetPassword(bad, next); !errors.Is(err, ErrLocked) {
+			t.Fatal("accepted wrong password", err)
+		}
+	}
+	after, err := os.ReadFile(a.File)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("failed change modified the vault")
+	}
+	if err := a.SetPassword(old, next); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ReadProfiles(a.File, old, false); !errors.Is(err, ErrLocked) {
+		t.Fatal("old password still valid", err)
+	}
+	if err := a.Add(Profiles{"Other": {"type": "dropbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := ReadProfiles(a.File, next, false)
+	if err != nil || len(p) != 3 || p["Drive"]["scope"] != "drive.file" || p["Drive"]["token"] != "test fixture" || p["Archive"]["password"] != "fixture-key" {
+		t.Fatal("connection data changed", err)
 	}
 }

@@ -44,13 +44,49 @@ func (a *Accounts) List(ctx context.Context, pass string) ([]Cloud, error) {
 	return p.Clouds(), e
 }
 
-func (a *Accounts) Add(p Profiles, pass string) error {
+// SetPassword creates an empty encrypted store or re-encrypts the unlocked
+// store. Serialize with OAuth token refreshes and switch keys only after save.
+func (a *Accounts) SetPassword(current, next string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Test {
+		return ErrUnsupported
+	}
+	if len([]rune(next)) < 12 || strings.TrimSpace(next) == "" {
+		return errors.New("新密码至少需要 12 个字符")
+	}
+	var data []byte
+	if current == "" {
+		if _, err := os.Lstat(a.File); !os.IsNotExist(err) || a.pass != "" {
+			return ErrLocked
+		}
+	} else {
+		if a.pass == "" || key(current) != key(a.pass) {
+			return ErrLocked
+		}
+		var err error
+		data, err = readConfig(a.File, current)
+		if err != nil {
+			return err
+		}
+	}
+	if err := writeConfig(a.File, encryptConfig(data, next)); err != nil {
+		return err
+	}
+	a.pass = next
+	return nil
+}
+
+func (a *Accounts) Add(p Profiles) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.Test || len(p) == 0 {
 		return ErrUnsupported
 	}
-	all, e := a.read()
+	if a.pass == "" {
+		return ErrLocked
+	}
+	all, e := ReadProfiles(a.File, a.pass, false)
 	if e != nil {
 		return e
 	}
@@ -63,17 +99,7 @@ func (a *Accounts) Add(p Profiles, pass string) error {
 		}
 		all[name] = values
 	}
-	if a.pass != "" {
-		pass = a.pass
-	}
-	if len([]rune(pass)) < 12 {
-		return errors.New("新密码至少需要 12 个字符")
-	}
-	if e = all.Write(a.File, pass); e != nil {
-		return e
-	}
-	a.pass = pass
-	return nil
+	return all.Write(a.File, a.pass)
 }
 
 func (a *Accounts) Clear() { a.mu.Lock(); a.pass = ""; a.mu.Unlock() }

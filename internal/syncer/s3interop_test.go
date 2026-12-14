@@ -93,7 +93,10 @@ func TestS3EndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddAccounts(accounts, fixturePass, ""); err != nil {
+	if err := s.SetConfigPassword("", fixturePass); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddAccounts(accounts, ""); err != nil {
 		t.Fatal(err)
 	}
 	if buckets, err := s.Folders(ctx, "Lab", ""); err != nil || len(buckets) != 1 || buckets[0] != "vela-bucket" {
@@ -127,7 +130,10 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal("missing exported connection", err)
 	}
 	second := newDevice("second")
-	if err := second.AddAccounts(imported, "new device password", export); err != nil {
+	if err := second.SetConfigPassword("", "new device password"); err != nil {
+		t.Fatal(err)
+	}
+	if err := second.AddAccounts(imported, export); err != nil {
 		t.Fatal(err)
 	}
 	x.Local = restore

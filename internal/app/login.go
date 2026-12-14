@@ -37,7 +37,7 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 	}
 	name, region, endpoint := ui.NewSignal(initial), ui.NewSignal("us-east-1"), ui.NewSignal("")
 	key, secret := ui.NewSignal(""), ui.NewSignal("")
-	pass, repeat := ui.NewSignal(""), ui.NewSignal("")
+	access := ui.NewSignal(0)
 	form := loginForm{busy: ui.NewSignal(false), notice: ui.NewSignal(""), drives: ui.NewSignal[*drivePrompt](nil)}
 	s3 := o.kind == "s3" || o.kind == "other"
 	submit := a.tr("signIn")
@@ -54,12 +54,21 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 			field("Access Key ID", func() { ui.TextInput(key).Style(grow) })
 			field("Secret Key", func() { ui.TextInput(secret).Password(true).Style(grow) })
 		} else if o.kind == "drive" {
+			field(a.tr("driveAccess"), func() {
+				slidingPicker(access, a.label("driveAccess"), a.tr("driveFiles"), a.tr("driveFull")).Style(grow, s.Basis(0))
+			})
+			ui.Text(func() string {
+				if access.Get() == 1 {
+					return a.tr("driveFullHint")
+				}
+				return a.tr("driveFilesHint")
+			}).Style(muted, s.MinHeight(32))
+			ui.Divider()
 			ui.Text(a.tr("googleHint")).Style(muted)
 			field("Client ID", func() { ui.TextInput(key).Style(grow) })
 			field("Client Secret", func() { ui.TextInput(secret).Password(true).Style(grow) })
 			ui.Button(a.tr("googleHelp")).Style(s.AlignSelf(s.Start)).OnClick(func() { _ = mygo.Shell.OpenExternal("https://rclone.org/drive/#making-your-own-client-id") })
 		}
-		a.vaultFields(pass, repeat)
 	})
 	connectionError(form.notice)
 	a.loginProgress(form)
@@ -69,7 +78,7 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 		ui.Show(func() bool { return !form.busy.Get() }, func() {
 			ui.PrimaryButton(submit).OnClick(func() {
 				form.notice.Set("")
-				n, k, sec, pw := strings.TrimSpace(name.Peek()), strings.TrimSpace(key.Peek()), secret.Peek(), pass.Peek()
+				n, k, sec := strings.TrimSpace(name.Peek()), strings.TrimSpace(key.Peek()), secret.Peek()
 				if !engine.ValidName(n) {
 					form.notice.Set(a.tr("invalidAccount"))
 					return
@@ -90,16 +99,12 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 					form.notice.Set(a.tr("clientPair"))
 					return
 				}
-				if !a.validVault(pw, repeat.Peek()) {
-					form.notice.Set(a.tr("mismatch"))
-					return
-				}
-
 				if s3 {
-					a.saveAccounts(c, profiles, pw, "", form.notice)
+					a.saveAccounts(c, profiles, "", form.notice)
 					return
 				}
-				a.browserLogin(ctx, c, o.kind, n, k, sec, pw, form)
+				opts := engine.LoginOptions{ClientID: k, ClientSecret: sec, FullDriveAccess: access.Peek() == 1}
+				a.browserLogin(ctx, c, o.kind, n, opts, form)
 			})
 		})
 	})
@@ -136,7 +141,7 @@ func (a *app) loginProgress(form loginForm) {
 
 }
 
-func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name, id, secret, pass string, form loginForm) {
+func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name string, opts engine.LoginOptions, form loginForm) {
 	form.busy.Set(true)
 	a.jobs.Add(1)
 	go func() {
@@ -157,7 +162,7 @@ func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name, id, s
 				return "", auth.Err()
 			}
 		}
-		entries, err := engine.Authorize(flow, kind, name, id, secret, choose)
+		entries, err := engine.Authorize(flow, kind, name, opts, choose)
 		if ctx.Err() != nil {
 			return
 		}
@@ -171,7 +176,7 @@ func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name, id, s
 				form.notice.Set(a.message(err.Error()))
 				return
 			}
-			a.saveAccounts(c, entries, pass, "", form.notice)
+			a.saveAccounts(c, entries, "", form.notice)
 		})
 	}()
 }

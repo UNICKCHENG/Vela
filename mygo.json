@@ -1,7 +1,7 @@
 {
   "name": "Vela",
   "identifier": "local.vela.sync",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "out": "build/mobile",
   "resources": ["LICENSE", "docs/NOTICE.txt", "build/THIRD_PARTY.txt"],
   "ios": {

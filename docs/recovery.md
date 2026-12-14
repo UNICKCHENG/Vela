@@ -18,7 +18,7 @@ First identify how the cloud folder was created. Leave the original files in pla
 3. Select an empty local folder. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
 4. If prompted, enter the original folder password. Vela checks the encrypted `verify` file before presenting the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer passes verification.
 
-The vault password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears folder passwords on exit and does not store them in the task file or Keychain. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
+The master password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears folder passwords on exit and does not store them in the task file or Keychain. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
 
 ### What to preserve
 
@@ -28,7 +28,7 @@ The vault password unlocks `accounts.conf` on this device. It cannot decrypt a f
 
 ## Import an rclone crypt remote
 
-Choose **Import Connections** and open the original `rclone.conf` containing both the `crypt` remote and its storage remote. Preserve the password, salt and filename settings. If the source configuration is encrypted, enter its password. Choose a vault password for the local copy on the new Mac.
+Choose **Import Connections** and open the original `rclone.conf` containing both the `crypt` remote and its storage remote. Preserve the password, salt and filename settings. If the source configuration is encrypted, enter its password. Vela protects the local copy with the master password you set during setup on the new Mac.
 
 Select the imported `crypt` remote in **Link Existing Folder** and choose the folder as it appears through that remote. Use an empty local folder. Leave additional encryption off. Avoid syncing the underlying ciphertext as a second task.
 
@@ -38,7 +38,7 @@ Vela imports supported connections into a separate account store. It leaves the 
 
 ### Export before removing a task
 
-In the desktop app, unlock the vault and open **Settings → rclone → Export Config…**. Choose a new file outside the sync folders. The encrypted export uses your current vault password.
+In the desktop app, unlock the vault and open **Settings → rclone → Export Config…**. Choose a new file outside the sync folders. The encrypted export uses your current master password. Changing the master password in Settings leaves earlier exports encrypted with the password in use when you created them.
 
 The export includes saved connections, credentials and imported `crypt` keys. To include keys for folders created in Vela, finish their first sync, unlock every encrypted folder, wait for active transfers to finish and select **Include keys for folders encrypted by Vela**. Each folder gets an additional `crypt` remote.
 
@@ -46,7 +46,7 @@ Keep the export and its password separately. Anyone with both can use the includ
 
 ### Copy files to an empty destination
 
-Quit Vela. Run these commands in the directory containing the exported configuration. Enter the vault password when prompted. Check the remote names before copying. This example assumes a Vela task called `Photos`, a configuration named `Vela-rclone.conf` and a new destination named `Photos-restored`.
+Quit Vela. Run these commands in the directory containing the exported configuration. When prompted, enter the master password you used at export time. Check the remote names before copying. This example assumes a Vela task called `Photos`, a configuration named `Vela-rclone.conf` and a new destination named `Photos-restored`.
 
 ```sh
 rclone --config ./Vela-rclone.conf listremotes

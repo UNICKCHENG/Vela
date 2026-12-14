@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -40,13 +42,24 @@ func TestBrowserLogin(t *testing.T) {
 	old := oauthutil.OpenURL
 	defer func() { oauthutil.OpenURL = old }()
 	for _, tc := range []struct {
-		kind, host string
-		custom     bool
+		kind, host, scope string
+		custom            bool
 	}{
-		{"drive", "accounts.google.com", false}, {"drive", "accounts.google.com", true},
-		{"onedrive", "login.microsoftonline.com", false}, {"dropbox", "www.dropbox.com", false},
+		{"drive", "accounts.google.com", "drive.file", false},
+		{"drive", "accounts.google.com", "drive", true},
+		{"drive", "accounts.google.com", "drive.file", true},
+		{"drive", "accounts.google.com", "drive", false},
+		{"onedrive", "login.microsoftonline.com", "", false},
+		{"dropbox", "www.dropbox.com", "", false},
 	} {
-		t.Run(tc.kind, func(t *testing.T) {
+		label := tc.kind
+		if tc.kind == "drive" {
+			label += "/" + tc.scope
+			if tc.custom {
+				label += "/custom"
+			}
+		}
+		t.Run(label, func(t *testing.T) {
 			reg, err := fs.Find(tc.kind)
 			if err != nil {
 				t.Fatal(err)
@@ -62,6 +75,9 @@ func TestBrowserLogin(t *testing.T) {
 				if out != nil && out.OAuth != nil {
 					opts := *out.OAuth.(*oauthutil.Options)
 					cfg := *opts.OAuth2Config
+					if tc.kind == "drive" && (len(cfg.Scopes) != 1 || cfg.Scopes[0] != "https://www.googleapis.com/auth/drive") {
+						t.Fatal("login changed rclone's shared Drive config")
+					}
 					cfg.TokenURL = server.URL + "/token"
 					cfg.ClientID, cfg.ClientSecret = "test-id", "test-secret"
 					opts.OAuth2Config = &cfg
@@ -87,6 +103,12 @@ func TestBrowserLogin(t *testing.T) {
 				if tc.custom && auth.Query().Get("client_id") != "custom-id" {
 					t.Fatal("custom client ignored")
 				}
+				if tc.kind == "drive" {
+					scopes := auth.Query()["scope"]
+					if len(scopes) != 1 || scopes[0] != "https://www.googleapis.com/auth/"+tc.scope {
+						t.Fatalf("unexpected Google scopes: %v", scopes)
+					}
+				}
 				res, err = browser.Get(strings.Replace(local, "/auth?", "/?", 1) + "&code=fixture")
 				if err != nil {
 					t.Fatal("no callback")
@@ -94,11 +116,11 @@ func TestBrowserLogin(t *testing.T) {
 				res.Body.Close()
 				return nil
 			}
-			id, secret := "", ""
+			opts := LoginOptions{FullDriveAccess: tc.scope == "drive"}
 			if tc.custom {
-				id, secret = "custom-id", "custom-secret"
+				opts.ClientID, opts.ClientSecret = "custom-id", "custom-secret"
 			}
-			p, err := Authorize(ctx, tc.kind, "Cloud", id, secret, func(_ context.Context, choices []DriveChoice) (string, error) {
+			p, err := Authorize(ctx, tc.kind, "Cloud", opts, func(_ context.Context, choices []DriveChoice) (string, error) {
 				if len(choices) != 2 {
 					t.Fatal("missing drive choices")
 				}
@@ -108,8 +130,34 @@ func TestBrowserLogin(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := p["Cloud"]
-			if !supported(m, false) || !strings.Contains(m["token"], "refresh") || m["type"] != tc.kind || m["client_id"] != id {
+			if !supported(m, false) || !strings.Contains(m["token"], "refresh") || m["type"] != tc.kind || m["client_id"] != opts.ClientID {
 				t.Fatal("invalid profile")
+			}
+			if m["scope"] != tc.scope {
+				t.Fatalf("unexpected stored scope: %q", m["scope"])
+			}
+			if tc.kind == "drive" {
+				const pass = "test password"
+				dir := t.TempDir()
+				store := Accounts{File: filepath.Join(dir, "accounts.conf")}
+				if err := store.SetPassword("", pass); err != nil {
+					t.Fatal(err)
+				}
+				if err := store.Add(p); err != nil {
+					t.Fatal(err)
+				}
+				data, err := store.Export(nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				file := filepath.Join(dir, "rclone.conf")
+				if err := os.WriteFile(file, data, 0600); err != nil {
+					t.Fatal(err)
+				}
+				saved, err := ReadProfiles(file, pass, false)
+				if err != nil || saved["Cloud"]["scope"] != tc.scope {
+					t.Fatal("scope lost on reload", err)
+				}
 			}
 			if tc.kind == "onedrive" && (m["drive_id"] != "second" || m["drive_type"] != "business") {
 				t.Fatal("wrong OneDrive profile")
@@ -119,7 +167,7 @@ func TestBrowserLogin(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	oauthutil.OpenURL = func(string) error { cancel(); return nil }
-	if p, e := Authorize(ctx, "drive", "Cloud", "", "", nil); !errors.Is(e, context.Canceled) || p != nil {
+	if p, e := Authorize(ctx, "drive", "Cloud", LoginOptions{}, nil); !errors.Is(e, context.Canceled) || p != nil {
 		t.Fatal("cancelled authorization returned a profile")
 	}
 }

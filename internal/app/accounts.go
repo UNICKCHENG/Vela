@@ -59,21 +59,59 @@ func (a *app) connectCloud(c *ui.Context) {
 	})
 }
 
-func (a *app) vaultFields(pass, repeat *ui.Signal[string]) {
-	if len(a.clouds.Peek()) != 0 {
-		return
+func (a *app) passwordForm(create bool, done func()) {
+	current, next, repeat := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	notice := ui.NewSignal("")
+	heading, hint, action := "changeVaultTitle", "changeVaultHelp", "save"
+	if create {
+		heading, hint, action = "createVault", "vaultHelp", "continue"
 	}
-	ui.Text(a.tr("vaultHelp")).Style(muted)
-	field(a.tr("vaultPass"), func() { ui.TextInput(pass).Password(true).Placeholder(a.tr("minimum")).Style(grow) })
-	field(a.tr("repeat"), func() { ui.TextInput(repeat).Password(true).Style(grow) })
+	submit := func() {
+		if !create && current.Peek() == "" {
+			notice.Set(a.tr("needPassword"))
+			return
+		}
+		if next.Peek() != repeat.Peek() {
+			notice.Set(a.tr("mismatch"))
+			return
+		}
+		if err := a.core.SetConfigPassword(current.Peek(), next.Peek()); err != nil {
+			notice.Set(a.message(err.Error()))
+			return
+		}
+		done()
+	}
+	ui.Column().Style(s.Gap(12)).Children(func() {
+		ui.Row().Style(row).Children(func() {
+			icon("lock", 19, blue)
+			ui.Text(a.tr(heading)).Style(title)
+		})
+		ui.Text(a.tr(hint)).Style(muted)
+		if !create {
+			field(a.tr("currentPassword"), func() { ui.TextInput(current).Password(true).AutoFocus().Style(grow) })
+		}
+		field(a.tr("newPassword"), func() {
+			input := ui.TextInput(next).Password(true).Placeholder(a.tr("minimum")).Style(grow)
+			if create {
+				input.AutoFocus()
+			}
+		})
+		field(a.tr("repeat"), func() {
+			ui.TextInput(repeat).Password(true).Placeholder(a.tr("repeatHint")).OnSubmit(submit).Style(grow)
+		})
+		connectionError(notice)
+		ui.Row().Style(row, s.Padding(6, 0, 0, 0)).Children(func() {
+			ui.Spacer()
+			if !create {
+				ui.Button(a.tr("cancel")).OnClick(done)
+			}
+			ui.PrimaryButton(a.tr(action)).Style(s.MinWidth(88)).OnClick(submit)
+		})
+	})
 }
 
-func (a *app) validVault(pass, repeat string) bool {
-	return len(a.clouds.Peek()) != 0 || len([]rune(pass)) >= 12 && pass == repeat
-}
-
-func (a *app) saveAccounts(c *ui.Context, entries engine.Profiles, pass, source string, notice *ui.Signal[string]) {
-	if err := a.core.AddAccounts(entries, pass, source); err != nil {
+func (a *app) saveAccounts(c *ui.Context, entries engine.Profiles, source string, notice *ui.Signal[string]) {
+	if err := a.core.AddAccounts(entries, source); err != nil {
 		notice.Set(a.message(err.Error()))
 		return
 	}
@@ -87,7 +125,6 @@ func connectionError(notice *ui.Signal[string]) {
 
 func (a *app) importAccounts(c *ui.Context) {
 	path, sourcePass := ui.NewSignal(""), ui.NewSignal("")
-	pass, repeat := ui.NewSignal(""), ui.NewSignal("")
 	notice := ui.NewSignal("")
 	locked := ui.NewSignal(false)
 	preview := ui.NewSignal[*engine.Profiles](nil)
@@ -122,7 +159,6 @@ func (a *app) importAccounts(c *ui.Context) {
 		ui.Text(a.tr("reviewAccounts")).Style(strong)
 		ui.ScrollView().Style(s.Height(72)).Children(func() { ui.Text(strings.Join(names, "\n")) })
 	})
-	ui.Show(func() bool { return preview.Get() != nil }, func() { a.vaultFields(pass, repeat) })
 	connectionError(notice)
 	ui.Row().Style(row).Children(func() {
 		ui.Spacer()
@@ -158,11 +194,7 @@ func (a *app) importAccounts(c *ui.Context) {
 				return
 			}
 
-			if !a.validVault(pass.Peek(), repeat.Peek()) {
-				notice.Set(a.tr("mismatch"))
-				return
-			}
-			a.saveAccounts(c, *preview.Peek(), pass.Peek(), strings.TrimSpace(path.Peek()), notice)
+			a.saveAccounts(c, *preview.Peek(), strings.TrimSpace(path.Peek()), notice)
 		})
 	})
 }

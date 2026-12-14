@@ -74,6 +74,10 @@ func (a *app) sheet(kind string, panel ui.Element) {
 		a.settings()
 		return
 	}
+	if action == "changePassword" {
+		a.passwordForm(false, func() { a.dialog.Set("settings") })
+		return
+	}
 	if action == "export" {
 		a.exportConfig()
 		return

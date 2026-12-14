@@ -44,7 +44,7 @@ func key(pass string) [32]byte {
 
 // Decode rclone's documented V0 envelope locally. Never invoke password_command,
 // read rclone environment settings, or change rclone's global encryption key.
-func ReadProfiles(file, pass string, test bool) (Profiles, error) {
+func readConfig(file, pass string) ([]byte, error) {
 	f, e := os.Open(file)
 	if e != nil {
 		return nil, ErrConfig
@@ -77,6 +77,14 @@ func ReadProfiles(file, pass string, test bool) (Profiles, error) {
 			}
 		}
 		break
+	}
+	return b, nil
+}
+
+func ReadProfiles(file, pass string, test bool) (Profiles, error) {
+	b, err := readConfig(file, pass)
+	if err != nil {
+		return nil, err
 	}
 	cfg, e := goconfig.LoadFromReader(bytes.NewReader(b))
 	if e != nil {
@@ -182,11 +190,15 @@ func (p Profiles) encode(pass string) ([]byte, error) {
 	if goconfig.SaveConfigData(cfg, &data) != nil {
 		return nil, ErrConfig
 	}
+	return encryptConfig(data.Bytes(), pass), nil
+}
+
+func encryptConfig(data []byte, pass string) []byte {
 	var nonce [24]byte
 	rand.Read(nonce[:])
 	k := key(pass)
-	box := secretbox.Seal(nonce[:], data.Bytes(), &nonce, &k)
-	return []byte(header + "\n" + base64.StdEncoding.EncodeToString(box) + "\n"), nil
+	box := secretbox.Seal(nonce[:], data, &nonce, &k)
+	return []byte(header + "\n" + base64.StdEncoding.EncodeToString(box) + "\n")
 }
 
 func (p Profiles) Write(file, pass string) error {
@@ -194,6 +206,10 @@ func (p Profiles) Write(file, pass string) error {
 	if e != nil {
 		return e
 	}
+	return writeConfig(file, encoded)
+}
+
+func writeConfig(file string, encoded []byte) error {
 	f, e := os.CreateTemp(filepath.Dir(file), ".accounts-*")
 	if e != nil {
 		return ErrConfig

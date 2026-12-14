@@ -26,7 +26,11 @@ func (s *Service) UnlockConfig(ctx context.Context, password string) ([]Cloud, e
 	return s.loadClouds(ctx, password)
 }
 
-func (s *Service) AddAccounts(profiles engine.Profiles, pass, source string) error {
+func (s *Service) SetConfigPassword(current, next string) error {
+	return s.c.SetPassword(current, next)
+}
+
+func (s *Service) AddAccounts(profiles engine.Profiles, source string) error {
 	// A selected config may contain credentials for other accounts too.
 	// Protect its resolved path before enabling any newly imported connection.
 	if source != "" && !Mobile {
@@ -40,7 +44,7 @@ func (s *Service) AddAccounts(profiles engine.Profiles, pass, source string) err
 			return err
 		}
 	}
-	return s.c.Add(profiles, pass)
+	return s.c.Add(profiles)
 }
 
 // Call with s.mu held so a new task cannot include a credential file.

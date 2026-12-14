@@ -47,6 +47,18 @@ func (a *app) about() {
 				settingsAction(a.label("exportConfig"), func() { a.dialog.Set("export") })
 			})
 		})
+		if a.testRoot == "" {
+			ui.Divider().Style(s.Margin(0, 0, 0, 40))
+			ui.Row().Style(row, s.Height(48), s.Gap(12)).Children(func() {
+				ui.Box().Style(s.Width(28), s.Align(s.Center)).Children(func() { icon("lock", 19, blue) })
+				ui.Text(a.label("vaultPass")).Style(strong, grow)
+				ui.Show(a.configLocked, func() {
+					settingsAction(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
+				}, func() {
+					settingsAction(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
+				})
+			})
+		}
 	})
 }
 

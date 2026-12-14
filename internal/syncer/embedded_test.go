@@ -127,7 +127,10 @@ func TestImportSourceProtectedAfterRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = s.AddAccounts(p, "local-test-only", source)
+	if err = s.SetConfigPassword("", "local-test-only"); err != nil {
+		t.Fatal(err)
+	}
+	err = s.AddAccounts(p, source)
 	s.Close()
 	if err != nil || read(t, source) != text {
 		t.Fatal("import", err)

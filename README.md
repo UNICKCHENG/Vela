@@ -13,7 +13,7 @@ Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/
 
 **Developer preview · macOS first · [MIT](LICENSE)**
 
-For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.1.0-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
+For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.1.1-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
 
 ## Try it without a cloud account
 
@@ -31,7 +31,9 @@ Each test session starts fresh. Quit the test window and run `open -n build/Vela
 
 ## Connect storage
 
-Click **+** next to **Cloud storage**. The first time you add a connection, choose a vault password of at least 12 characters. You'll need it to unlock saved credentials when you reopen Vela.
+At first launch, choose a language and set a master password of at least 12 characters. It unlocks all saved connections on this Mac. To change it, open **Settings → Master password → Change Password**.
+
+Click **+** next to **Cloud storage** to add a connection.
 
 | Service | What to provide |
 | --- | --- |
@@ -39,6 +41,8 @@ Click **+** next to **Cloud storage**. The first time you add a connection, choo
 | OneDrive or Dropbox | Sign in through your browser. If OneDrive lists several drives, choose the one you want. |
 | Amazon S3 or S3-compatible storage | Enter the region and access keys. For other S3 providers, also enter the HTTPS endpoint. Choose a path such as `my-bucket/photos` when adding the folder. |
 | Existing rclone configuration | Choose **Import Connections**, open `rclone.conf` and review the supported remotes. Include the underlying remote for `crypt`. Vela works on its own copy. |
+
+New Google Drive connections default to **Limited access** (`drive.file`). Only files created by or shared with the same app are visible. If an existing folder or some of its files are missing, **Full access** (`drive`) lets Vela manage all files in Drive. Google may show an unverified app warning for this permission. Imported rclone connections keep their original permissions.
 
 ## Choose where to start
 
@@ -50,7 +54,7 @@ Press **⌘N** to add a sync. For the first two-way sync, start with one side em
 Review the paths and proposed changes before you start. Two-way sync stops when the same file has conflicting edits. One-way sync keeps files found only at the destination unless you enable mirroring, which moves those files to history after review.
 
 > [!IMPORTANT]
-> Your vault password unlocks saved connections. A separate folder password decrypts your files. Keep that password and an independent backup. Run only one writer against a cloud folder at a time.
+> Your master password unlocks saved connections. A separate folder password decrypts your files. Keep that password and an independent backup. Run only one writer against a cloud folder at a time.
 
 ## Day to day
 

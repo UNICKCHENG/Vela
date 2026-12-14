@@ -46,8 +46,19 @@ func TestStandaloneRclone(t *testing.T) {
 				t.Fatal("could not import rclone changes", err)
 			}
 			imported := engine.Accounts{File: filepath.Join(dir, "new-device.conf")}
-			if err := imported.Add(profiles, "new device password"); err != nil {
+			if err := imported.SetPassword("", "new device password"); err != nil {
 				t.Fatal(err)
+			}
+			if err := imported.Add(profiles); err != nil {
+				t.Fatal(err)
+			}
+			if err := imported.SetPassword("new device password", "changed device password"); err != nil {
+				t.Fatal(err)
+			}
+			cmd := exec.CommandContext(t.Context(), "rclone", "--config", imported.File, "--ask-password=false", "listremotes")
+			cmd.Env = []string{"HOME=" + dir, "RCLONE_CONFIG_PASS=changed device password"}
+			if out, err := cmd.Output(); err != nil || string(out) != "Additional:\n" {
+				t.Fatal("rclone failed to open re-encrypted credentials", err)
 			}
 			a := engine.Accounts{File: file, Test: true}
 			if _, err = a.List(t.Context(), fixturePass); err != nil {

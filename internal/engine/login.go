@@ -9,6 +9,7 @@ import (
 
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configmap"
+	"github.com/rclone/rclone/lib/oauthutil"
 )
 
 var (
@@ -40,9 +41,36 @@ func S3Profile(name, region, key, secret, endpoint string, compatible bool) (Pro
 type DriveChoice struct{ ID, Label string }
 type ChooseDrive func(context.Context, []DriveChoice) (string, error)
 
+type LoginOptions struct {
+	ClientID, ClientSecret string
+	FullDriveAccess        bool
+}
+
+// rclone's Drive scope editor writes a package-global OAuth config that is
+// also read by active transfers. Scope only this login's copy instead.
+func driveLogin(reg *fs.RegInfo, scope string) *fs.RegInfo {
+	local := *reg
+	local.Config = func(ctx context.Context, name string, m configmap.Mapper, in fs.ConfigIn) (*fs.ConfigOut, error) {
+		out, err := reg.Config(ctx, name, m, in)
+		if err != nil || out == nil || out.OAuth == nil {
+			return out, err
+		}
+		opts, ok := out.OAuth.(*oauthutil.Options)
+		if !ok || opts.OAuth2Config == nil {
+			return nil, ErrConfig
+		}
+		auth, cfg := *opts, *opts.OAuth2Config
+		cfg.Scopes = []string{"https://www.googleapis.com/auth/" + scope}
+		auth.OAuth2Config = &cfg
+		out.OAuth = &auth
+		return out, nil
+	}
+	return &local
+}
+
 // Authorize uses rclone's own browser, loopback callback, token exchange and
 // drive discovery. Changes stay in memory until the user completes the flow.
-func Authorize(ctx context.Context, kind, name, clientID, clientSecret string, choose ChooseDrive) (Profiles, error) {
+func Authorize(ctx context.Context, kind, name string, opts LoginOptions, choose ChooseDrive) (Profiles, error) {
 	if !ValidName(name) || (kind != "drive" && kind != "onedrive" && kind != "dropbox") {
 		return nil, ErrConfig
 	}
@@ -54,12 +82,18 @@ func Authorize(ctx context.Context, kind, name, clientID, clientSecret string, c
 		return nil, err
 	}
 	values := configmap.Simple{"type": kind}
-	if clientID != "" || clientSecret != "" {
-		if clientID == "" || clientSecret == "" {
+	if opts.ClientID != "" || opts.ClientSecret != "" {
+		if opts.ClientID == "" || opts.ClientSecret == "" {
 			return nil, ErrConfig
 		}
-		values["client_id"] = clientID
-		values["client_secret"] = clientSecret
+		values["client_id"] = opts.ClientID
+		values["client_secret"] = opts.ClientSecret
+	}
+	if kind == "drive" {
+		values["scope"] = "drive.file"
+		if opts.FullDriveAccess {
+			values["scope"] = "drive"
+		}
 	}
 	reg, m, err := options(kind, values, values.Set)
 	if err != nil {
@@ -68,8 +102,7 @@ func Authorize(ctx context.Context, kind, name, clientID, clientSecret string, c
 	answers := configmap.Simple{"config_is_local": "true", "config_type": "onedrive", "config_drive_ok": "true", "config_change_team_drive": "false", "config_shared_client_id": "true"}
 	in := fs.ConfigIn{}
 	if kind == "drive" {
-		// We use Drive's default full scope. Skip its scope editor, which
-		// mutates the shared backend config also used by active transfers.
+		reg = driveLogin(reg, values["scope"])
 		in.State = "client_id"
 	}
 	ctx = Scope(ctx, randomID())

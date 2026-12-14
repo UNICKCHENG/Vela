@@ -1,8 +1,10 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -85,6 +87,9 @@ func TestFirstConnectionForm(t *testing.T) {
 			capture(t, "providers-"+tag, tt.Image)
 			for _, option := range []string{"Google Drive", "OneDrive", "Dropbox", a.tr("compatibleS3")} {
 				click(option)
+				if tt.HasExactText(a.tr("vaultPass")) || tt.HasExactText(a.tr("repeat")) {
+					t.Fatal("unexpected vault setup in provider form")
+				}
 				if option == a.tr("compatibleS3") {
 					click(a.tr("addCloud"))
 					if !tt.HasExactText(a.tr("badEndpoint")) {
@@ -92,12 +97,26 @@ func TestFirstConnectionForm(t *testing.T) {
 					}
 					capture(t, "other-"+tag, tt.Image)
 				} else {
-					click(a.tr("signIn"))
-					if !tt.HasExactText(a.tr("mismatch")) {
+					if !tt.HasExactText(a.tr("signIn")) {
 						t.Fatal(tt.Texts())
 					}
 					if option == "Google Drive" {
+						if !tt.HasExactText(a.tr("driveFilesHint")) {
+							t.Fatal("expected limited access by default", tt.Texts())
+						}
 						capture(t, "google-"+tag, tt.Image)
+						click(a.tr("driveFull"))
+						if !tt.HasExactText(a.tr("driveFullHint")) {
+							t.Fatal("missing full access explanation", tt.Texts())
+						}
+						capture(t, "google-full-"+tag, tt.Image)
+						click(a.tr("changeProvider"))
+						click(option)
+						if !tt.HasExactText(a.tr("driveFilesHint")) {
+							t.Fatal("new login retained full access")
+						}
+					} else if tt.HasExactText(a.tr("driveAccess")) {
+						t.Fatal("unexpected Google access control")
 					}
 				}
 				click(a.tr("changeProvider"))
@@ -156,6 +175,75 @@ func TestExportSettings(t *testing.T) {
 				t.Fatal("cancel")
 			}
 			capture(t, "settings-export-"+lang, tt.Image)
+		})
+	}
+}
+
+func TestVaultSetupAndSettings(t *testing.T) {
+	const first, next = "first vault password", "second vault password"
+	for _, tag := range languages {
+		t.Run(tag, func(t *testing.T) {
+			home := t.TempDir()
+			ctx, cancel := context.WithCancel(t.Context())
+			a := newApp(nil)
+			a.lang.Set("")
+			tt := ui.NewTester(func() { a.startup(ctx, home, false) }, 930, 620)
+			defer func() {
+				cancel()
+				a.jobs.Wait()
+				tt.Close()
+				if a.core != nil {
+					a.core.Close()
+				}
+			}()
+			wait := func(label string) {
+				t.Helper()
+				deadline := time.Now().Add(4 * time.Second)
+				for !tt.HasExactText(label) {
+					if time.Now().After(deadline) {
+						t.Fatalf("missing %s in %v", label, tt.Texts())
+					}
+					time.Sleep(10 * time.Millisecond)
+					tt.Advance(100 * time.Millisecond)
+				}
+				tt.Advance(300 * time.Millisecond)
+			}
+			click := func(label string) {
+				t.Helper()
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err, tt.Texts())
+				}
+				tt.Advance(300 * time.Millisecond)
+			}
+			tt.SetDark(tag == "zh-Hans")
+			click(languageNames[slices.Index(languages, tag)])
+			wait(a.tr("createVault"))
+			capture(t, "vault-setup-"+tag, tt.Image)
+			if a.scheduled {
+				t.Fatal("scheduled before setup")
+			}
+			tt.Type(first)
+			tt.Key(0, ui.KeyTab)
+			tt.Type(first)
+			click(a.tr("continue"))
+			wait(a.tr("settings"))
+			click(a.tr("settings"))
+			wait(a.tr("changePassword"))
+			capture(t, "vault-settings-"+tag, tt.Image)
+			click(a.tr("changePassword"))
+			wait(a.tr("currentPassword"))
+			capture(t, "vault-change-"+tag, tt.Image)
+			tt.Type(first)
+			tt.Key(0, ui.KeyTab)
+			tt.Type(next)
+			tt.Key(0, ui.KeyTab)
+			tt.Type(next)
+			click(a.tr("save"))
+			wait(a.tr("done"))
+			config := filepath.Join(home, "Vela", "embedded", "accounts.conf")
+			if _, err := engine.ReadProfiles(config, next, false); err != nil {
+				t.Fatal(err)
+			}
 		})
 	}
 }
