@@ -16,14 +16,23 @@ First identify how the cloud folder was created. Leave the original files in pla
 1. Sign in to the same cloud account on the new Mac, select the same drive or reconnect the same S3 endpoint and bucket. You can also import your existing rclone configuration.
 2. Choose **Add Sync → Link Existing Folder**. Select the original cloud folder. For a Vela-encrypted folder, choose the root containing `.vela.json`. Leave the objects inside it untouched.
 3. Select an empty local folder. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
-4. If prompted, enter the original folder password. Vela checks the encrypted `verify` file before presenting the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer passes verification.
+4. If prompted, enter the original folder password. Vela verifies the password and folder ID with [rclone crypt](https://rclone.org/crypt/) before presenting the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer passes verification.
 
 The master password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears in-memory passwords on quit. Closing the window keeps the session active. If you choose to remember a folder password, Vela saves it in macOS Keychain after a successful sync. The task file stores only a reference. Keep a separate copy of the password for recovery on a new Mac or after removing the task. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
 
 ### What to preserve
 
-- Keep `.vela.json` and all objects under the original root together. The marker records the folder ID, format version and encryption mode. Vela also creates a marker for unencrypted uploads and two-way syncs. Download-only tasks do not write one.
-- Inside [rclone crypt](https://rclone.org/crypt/), `data` contains current files, `history` contains previous versions and `verify` checks the password. Vela uses the default salt. In `full` mode, names and contents are encrypted. In `files` mode, file names and contents are encrypted, but folder names stay visible. In `content` mode, names remain visible with a `.bin` suffix. To change modes, use **Edit Sync** with a new empty cloud folder. Keep the original password and check that your local copy is complete before switching.
+Keep the original cloud root, including `.vela.json`. This small, readable marker contains the folder ID, format version and encryption mode. For encrypted folders, check its `Version` field before using standalone rclone.
+
+| Version | Current files on the decrypted remote | Password verification | Cloud history |
+| --- | --- | --- | --- |
+| 2 | Remote root | Encrypted `Check` in the marker, bound to the ID and mode | Encrypted separately under the sibling `.vela-history/<ID>/` |
+| 1 | `data/` | Encrypted `verify` file | `history/` on the same decrypted remote |
+
+Vela keeps existing layouts in place. Always select the original root when reconnecting, even if it contains a folder named `data`. Older clients that only understand version 1 cannot open version 2. On S3, create new encrypted folders **inside** the bucket so the history stays in the same bucket.
+
+- Unencrypted uploads and two-way syncs also use a marker. Download-only tasks do not write one.
+- Vela uses the default salt. In `full` mode, names and contents are encrypted. In `files` mode, file names and contents are encrypted, but folder names stay visible. In `content` mode, names remain visible with a `.bin` suffix. To change modes, use **Edit Sync** with a new empty cloud folder. Keep the original password and check that your local copy is complete before switching.
 - The local sync folder holds readable files. Allow space for temporary files, history and indexes. On macOS, `~/Library/Application Support/Vela/embedded` contains task metadata, including readable paths and timestamps. Protect your Mac account and consider disk encryption.
 
 ## Import an rclone crypt remote
@@ -46,17 +55,19 @@ Keep the export and its password separately. Anyone with both can use the includ
 
 ### Copy files to an empty destination
 
-Quit Vela. Run these commands in the directory containing the exported configuration. When prompted, enter the master password you used at export time. Check the remote names before copying. This example assumes a Vela task called `Photos`, a configuration named `Vela-rclone.conf` and a new destination named `Photos-restored`.
+Quit Vela. Run these commands in the directory containing the exported configuration. When prompted, enter the master password you used at export time. Check the remote names before copying. This version 2 example assumes a Vela task called `Photos`, a configuration named `Vela-rclone.conf` and a new destination named `Photos-restored`.
 
 ```sh
 rclone --config ./Vela-rclone.conf listremotes
-rclone --config ./Vela-rclone.conf lsf "Vela-Photos:data"
-rclone --config ./Vela-rclone.conf copy "Vela-Photos:data" ./Photos-restored
+rclone --config ./Vela-rclone.conf lsf "Vela-Photos:"
+rclone --config ./Vela-rclone.conf copy "Vela-Photos:" ./Photos-restored
 ```
 
-Check the restored files before changing the source. Exported names can have substitutions or numeric suffixes. Use `:data` for Vela-generated `crypt` remotes. For imported `crypt` remotes and ordinary folders, use their original remote names and relative paths.
+For **version 1**, use `Vela-Photos:data` in both commands. The default rclone settings may report skipping the unencrypted `.vela.json` marker. Investigate any other skipped objects. Check the restored files before changing the source.
 
-If you still know the folder password but did not export its key, you can create an rclone `crypt` remote over the original root containing `.vela.json`. Enter the original password, leave the salt blank and set filename encryption to `standard` for `full` mode or `off` for `content` mode. For `files`, use `filename_encryption = standard` and `directory_name_encryption = false`. Copy from the decrypted `data` subfolder.
+Exported names can have substitutions or numeric suffixes. For imported `crypt` remotes and ordinary folders, use their original remote names and relative paths.
+
+If you still know the folder password but did not export its key, you can create an rclone `crypt` remote over the original root containing `.vela.json`. Enter the original password, leave the salt blank and set filename encryption to `standard` for `full` mode or `off` for `content` mode. For `files`, use `filename_encryption = standard` and `directory_name_encryption = false`. Choose the source path by version as shown above.
 
 ## How desktop sync handles changes
 
@@ -68,7 +79,7 @@ If you still know the folder password but did not export its key, you can create
 
 The first sync requires review. Vela rescans after approval and asks again if the plan changes. A one-way run stops if the source is empty and the destination has files. Creating an encrypted folder requires at least one local file.
 
-Before replacing or removing files, Vela records the operation, copies the previous version to history and verifies the copy. Plain folders use a sibling `.vela-history` directory. Encrypted cloud history stays inside `crypt`. History is not pruned automatically. To recover an earlier version, pause sync and copy the version to a separate location for inspection.
+Before replacing or removing files, Vela records the operation, copies the previous version to history and verifies the copy. Plain folders use a sibling `.vela-history` directory. For version 2, Vela needs write access to the sibling history folder before it can replace or remove cloud files. If copying or verifying the previous version fails, Vela stops before changing that file. To read version 2 history with rclone, create a separate `crypt` remote pointing to the sibling `.vela-history/<ID>/` with the original password, salt and name settings. For version 1, use `Vela-Photos:history`. History is not pruned automatically. To recover an earlier version, pause sync and copy the version to a separate location for inspection.
 
 After transfer, Vela rescans both sides and verifies transferred content using SHA-256 before committing the new baseline. Reading files back can incur download costs. Scans may also download files when the backend cannot supply a usable hash.
 

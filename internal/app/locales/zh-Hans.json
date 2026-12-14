@@ -218,6 +218,7 @@
   "emptyLocal": "选择或新建本地空文件夹",
   "needEmptyLocal": "首次关联双向同步时，请选择本地空文件夹。",
   "linkInstead": "云端已有文件，请选择上方的“关联已有文件夹”。",
+  "chooseBucketFolder": "请选择存储桶内的子文件夹，以便在同一存储桶保存加密历史",
   "noCloudFiles": "未找到云端文件，请选择已有数据的文件夹。",
   "autoInterval": "自动（每 5 分钟）",
   "customInterval": "自定义",
@@ -293,7 +294,7 @@
   "exportTitle": "导出 rclone 配置",
   "exportHelp": "导出的配置包含已保存的连接、凭据和已有的 crypt 密钥。请使用导出时的主密码打开。",
   "exportKeys": "包含 Vela 加密文件夹的密钥",
-  "exportKeyHelp": "每个加密文件夹将生成一个独立的 crypt 连接。用 rclone 打开该连接下的 data 即可访问文件。请妥善保管配置和密码。",
+  "exportKeyHelp": "每个加密文件夹对应一个 crypt 连接。用 rclone 打开连接根目录即可访问文件，旧版文件夹请打开 data。请妥善保管配置和密码。",
   "exportLocked": "请先解锁所有加密文件夹并完成首次同步。",
   "exportPath": "请在同步文件夹外选择新的文件名。",
   "exportWrite": "无法导出配置，请检查权限和可用空间。"

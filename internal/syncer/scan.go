@@ -27,7 +27,7 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 		return n, nil
 	}
 	n.Remote, err = scan(ctx, ep.data, "", t.Crypt == "", include)
-	if errors.Is(err, missing) && (ep.create || t.Crypt != "" && t.Base == nil) {
+	if errors.Is(err, missing) && (ep.create || t.Crypt != "" && ep.marker.Version == legacyLayout && t.Base == nil) {
 		n.Remote = Tree{}
 		err = nil
 	}
@@ -52,7 +52,7 @@ func fileInfo(row engine.Entry, local string) (File, error) {
 func scan(ctx context.Context, vol directory, local string, plain bool, include func(string) bool) (Tree, error) {
 	tree := Tree{}
 	// Filter before opening any file for a fallback hash.
-	wanted := func(p string) bool { return !(plain && p == ".vela.json") && path.Base(p) != ".DS_Store" && include(p) }
+	wanted := func(p string) bool { return !(plain && p == markerName) && path.Base(p) != ".DS_Store" && include(p) }
 	pending := []string{""}
 	for len(pending) > 0 {
 		dir := pending[len(pending)-1]

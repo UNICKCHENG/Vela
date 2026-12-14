@@ -76,7 +76,7 @@ func TestFolderKeySession(t *testing.T) {
 	write(t, x.Local+"/Album/photo.jpg", "test photo")
 	next.runDue(time.Now().Add(time.Hour))
 	next.jobs.Wait()
-	files, err := os.ReadDir(filepath.Join(filepath.Dir(x.Local), "cloud", x.Remote, "data", "Album"))
+	files, err := os.ReadDir(filepath.Join(filepath.Dir(x.Local), "cloud", x.Remote, "Album"))
 	if err != nil || len(files) != 1 || strings.Contains(files[0].Name(), "photo") {
 		t.Fatal("expected clear folder with encrypted filename", err, files, next.Statuses())
 	}

@@ -195,7 +195,7 @@ func TestResumeFirstVerifiedSubset(t *testing.T) {
 	if err = ep.initialize(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	s.tasks[id].Marker = marker{1, id, ""}
+	s.tasks[id].Marker = marker{Version: 1, ID: id}
 	write(t, r+"/a", "content")
 	run(t, s, id, "", "review")
 	p := s.Plan(id)
@@ -324,7 +324,7 @@ func TestContentEncryptionAndReinstall(t *testing.T) {
 	id := add(t, s, x, pass)
 	run(t, s, id, "", "review")
 	run(t, s, id, s.Plan(id).Digest, "ok")
-	if raw := read(t, r+"/data/notes/project.txt.bin"); strings.Contains(raw, "private document") {
+	if raw := read(t, r+"/notes/project.txt.bin"); strings.Contains(raw, "private document") {
 		t.Fatal("unencrypted document")
 	}
 	fresh, err := New(s.c.File, filepath.Dir(s.home)+"/new-db")
@@ -348,8 +348,20 @@ func TestContentEncryptionAndReinstall(t *testing.T) {
 		t.Fatal("restore failed")
 	}
 	write(t, x.Local+"/notes/project.txt", "updated on new computer")
-	run(t, fresh, id, "", "ok")
-	files, _ := filepath.Glob(r + "/history/*/notes/project.txt.bin")
+	// A provider may allow writes to the folder but deny its sibling history.
+	blocked := filepath.Dir(r) + "/.vela-history"
+	write(t, blocked, "occupied")
+	original := read(t, r+"/notes/project.txt.bin")
+	run(t, fresh, id, "", "error")
+	if read(t, r+"/notes/project.txt.bin") != original {
+		t.Fatal("overwrote ciphertext without a verified backup")
+	}
+	if err = os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+	run(t, fresh, id, "", "review")
+	run(t, fresh, id, fresh.Plan(id).Digest, "ok")
+	files, _ := filepath.Glob(filepath.Dir(r) + "/.vela-history/" + fresh.tasks[id].Marker.ID + "/*/notes/project.txt.bin")
 	if len(files) != 1 || strings.Contains(read(t, files[0]), "private document") {
 		t.Fatal("missing encrypted backup")
 	}

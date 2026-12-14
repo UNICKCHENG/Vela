@@ -218,6 +218,7 @@
   "emptyLocal": "Choose an empty local folder",
   "needEmptyLocal": "Choose an empty local folder for the first two-way sync.",
   "linkInstead": "This folder already contains files. Choose “Link Existing Folder” above.",
+  "chooseBucketFolder": "Choose a folder inside the bucket so encrypted history stays in the same bucket.",
   "noCloudFiles": "No cloud files found. Choose a folder containing files.",
   "autoInterval": "Automatic (every 5 minutes)",
   "customInterval": "Custom",
@@ -293,7 +294,7 @@
   "exportTitle": "Export rclone Config",
   "exportHelp": "The export includes saved connections, credentials and existing crypt keys. Open it with the master password in use at the time of export.",
   "exportKeys": "Include keys for folders encrypted by Vela",
-  "exportKeyHelp": "Each encrypted folder gets its own crypt remote. Open the data folder on that remote in rclone to access your files. Keep the config and password safe.",
+  "exportKeyHelp": "Each encrypted folder gets a crypt remote. Open its root in rclone, or data for older folders. Keep the config and password safe.",
   "exportLocked": "Unlock all encrypted folders and complete their first sync before exporting keys.",
   "exportPath": "Choose a new filename outside your synced folders.",
   "exportWrite": "Couldn’t export the config. Check permissions and available space."

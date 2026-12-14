@@ -218,6 +218,7 @@
   "emptyLocal": "選擇或新增本機空檔案夾",
   "needEmptyLocal": "首次連結雙向同步時，請選擇本機空檔案夾。",
   "linkInstead": "雲端已有檔案，請選擇上方的「連結現有檔案夾」。",
+  "chooseBucketFolder": "請選擇儲存貯體內的子檔案夾，讓加密的歷史版本保存在同一個儲存貯體。",
   "noCloudFiles": "找不到雲端檔案，請選擇已有資料的檔案夾。",
   "autoInterval": "自動（每 5 分鐘）",
   "customInterval": "自訂",
@@ -293,7 +294,7 @@
   "exportTitle": "輸出 rclone 設定",
   "exportHelp": "匯出的設定檔包含已儲存的連線、憑證和現有的 crypt 金鑰。請用匯出時的主密碼開啟。",
   "exportKeys": "包含 Vela 加密檔案夾的金鑰",
-  "exportKeyHelp": "每個加密檔案夾都會建立獨立的 crypt 連線。使用 rclone 開啟連線下的 data 即可存取檔案。請妥善保管設定檔和密碼。",
+  "exportKeyHelp": "每個加密檔案夾各有一組 crypt 連線。請在 rclone 開啟連線的根目錄，舊版建立的檔案夾則開啟 data。請妥善保管設定檔與密碼。",
   "exportLocked": "請先解鎖所有加密檔案夾並完成首次同步。",
   "exportPath": "請在同步檔案夾之外選擇新的檔名。",
   "exportWrite": "無法輸出設定。請檢查權限和可用空間。"

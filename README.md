@@ -64,7 +64,7 @@ Review the paths and proposed changes before you start. Two-way sync stops when 
 - Open **Sync Details → Edit Sync** to change folders, direction, schedule or exclusions. To change encryption, select a new empty cloud folder. Review the plan before syncing. The previous folder stays intact.
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index. The activity grid counts verified file changes over the last 18 weeks.
-- To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. [Recover files with or without Vela](docs/recovery.md).
+- To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. On the exported `crypt` remote, open the root for new folders or `data/` for older ones. [Recover files with or without Vela](docs/recovery.md).
 
 ## Platform support
 

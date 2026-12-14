@@ -104,6 +104,12 @@ func TestS3EndToEnd(t *testing.T) {
 	}
 	const pass = "test folder only"
 	x := Spec{Name: "Lab", Local: local, Cloud: "Lab", Remote: "vela-bucket/Photos", Direction: "both", Crypt: "full", Frequency: "手动"}
+	bucket := x
+	bucket.Remote = "vela-bucket"
+	if ep, err := s.c.open(ctx, bucket, pass, marker{}); err == nil {
+		ep.root.Close(ctx)
+		t.Fatal("history must stay inside the selected bucket")
+	}
 	write(t, filepath.Join(local, "旅行.txt"), "first")
 	id := add(t, s, x, pass)
 	run(t, s, id, "", "review")

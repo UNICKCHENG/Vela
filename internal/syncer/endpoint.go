@@ -3,6 +3,7 @@ package syncer
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"path"
@@ -12,22 +13,47 @@ import (
 	"vela/internal/engine"
 )
 
+const (
+	legacyLayout = 1
+	rootLayout   = 2
+	markerName   = ".vela.json"
+)
+
 type marker struct {
 	Version  int
 	ID, Mode string
+	Check    string `json:",omitempty"`
 }
 
 type endpoint struct {
-	local                         directory
-	root, data, backup, encrypted engine.Volume
-	marker                        marker
-	create                        bool
+	local              directory
+	root, data, backup engine.Volume
+	marker             marker
+	create             bool
 }
+
+func (m marker) valid() bool {
+	if len(m.ID) != 32 {
+		return false
+	}
+	if _, err := hex.DecodeString(m.ID); err != nil {
+		return false
+	}
+	switch m.Version {
+	case legacyLayout:
+		return m.Check == "" && (m.Mode == "" || engine.ValidCryptMode(m.Mode))
+	case rootLayout:
+		return m.Check != "" && engine.ValidCryptMode(m.Mode)
+	}
+	return false
+}
+
+func (m marker) checkText() string { return "Vela/2/" + m.ID + "/" + m.Mode }
 
 func readMarker(ctx context.Context, root engine.Volume) (marker, error) {
 	var m marker
-	b, e := root.Read(ctx, ".vela.json", 1024)
-	if e != nil || json.Unmarshal(b, &m) != nil || m.Version != 1 || len(m.ID) != 32 || m.Mode != "" && !engine.ValidCryptMode(m.Mode) {
+	b, e := root.Read(ctx, markerName, 1024)
+	if e != nil || json.Unmarshal(b, &m) != nil || !m.valid() {
 		return marker{}, errors.New("无法读取云端恢复信息")
 	}
 	return m, nil
@@ -39,7 +65,7 @@ func inspect(ctx context.Context, root engine.Volume) (marker, bool, error) {
 		return marker{}, false, e
 	}
 	for _, r := range rows {
-		if r.Path == ".vela.json" {
+		if r.Path == markerName {
 			if r.IsDir || r.Size > 1024 {
 				return marker{}, false, errors.New("云端标识异常")
 			}
@@ -64,7 +90,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 	}()
 	ep.root = cloud.Sub(s.Remote)
 	ep.data = ep.root
-	ep.backup = cloud.Sub(path.Join(path.Dir(s.Remote), ".vela-history", digest(s.Remote)[:16]))
+	ep.backup = cloud.Sub(path.Join(path.Dir(s.Remote), ".vela-history"))
 	ep.local, e = openLocal(ctx, s.Local)
 	if e != nil {
 		return ep, e
@@ -83,7 +109,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 				return ep, err
 			}
 			for _, r := range rows {
-				if path.Base(r.Path) == ".vela.json" {
+				if path.Base(r.Path) == markerName {
 					return ep, errors.New("上层目录已由 Vela 管理，请直接选择上层目录")
 				}
 			}
@@ -105,26 +131,48 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			}
 		}
 		ep.create = s.Direction != "down"
-		m = marker{1, "", s.Crypt}
+		m = marker{Version: legacyLayout}
+		if s.Crypt != "" {
+			m.Version = rootLayout
+			m.Mode = s.Crypt
+		}
 	}
 	ep.marker = m
-	if s.Crypt != "" {
+	if s.Crypt == "" {
+		ep.backup = ep.backup.Sub(digest(s.Remote)[:16])
+	} else {
 		if secret == "" || strings.ContainsAny(secret, "\r\n\x00") {
 			return ep, errors.New("请输入有效的加密密码")
 		}
-		ep.encrypted, e = ep.root.Encrypt(secret, s.Crypt)
+		encrypted, e := ep.root.Encrypt(secret, s.Crypt)
 		if e != nil {
 			return ep, e
 		}
-		ep.data = ep.encrypted.Sub("data")
-		ep.backup = ep.encrypted.Sub("history")
-		if m.ID != "" {
-			b, e := ep.encrypted.Read(ctx, "verify", 128)
+		switch m.Version {
+		case legacyLayout:
+			// Never infer the layout from user names or rewrite an existing root.
+			ep.data = encrypted.Sub("data")
+			ep.backup = encrypted.Sub("history")
+			b, e := encrypted.Read(ctx, "verify", 128)
 			if e != nil && !errors.Is(e, missing) {
 				return ep, e
 			}
 			if string(b) != "Vela/1/"+m.ID {
 				return ep, wrongPassword
+			}
+		case rootLayout:
+			if ep.create && ep.root.IsBucketRoot() {
+				return ep, errors.New("请选择存储桶内的子目录，以便在同一存储桶保存加密历史")
+			}
+			ep.data = encrypted.WithRootMarker(markerName)
+			if !ep.create {
+				if e = encrypted.VerifyCheck(m.Check, m.checkText()); e != nil {
+					return ep, e
+				}
+				ep.backup, e = encrypted.EncryptedAt(ep.backup.Sub(m.ID))
+				if e != nil {
+					return ep, e
+				}
 			}
 		}
 	}
@@ -146,17 +194,28 @@ func writeNew(ctx context.Context, v engine.Volume, p string, b []byte) error {
 	return nil
 }
 
-func (ep endpoint) initialize(ctx context.Context, id string) error {
-	if ep.marker.Mode != "" {
-		if e := writeNew(ctx, ep.encrypted, "verify", []byte("Vela/1/"+id)); e != nil {
-			return e
-		}
-	}
+func (ep *endpoint) initialize(ctx context.Context, id string) error {
 	m := ep.marker
 	m.ID = id
-	b, e := json.Marshal(m)
-	if e != nil {
-		return e
+	if m.Version == rootLayout {
+		check, err := ep.data.SealCheck(m.checkText())
+		if err != nil {
+			return err
+		}
+		m.Check = check
+		ep.backup, err = ep.data.EncryptedAt(ep.backup.Sub(id))
+		if err != nil {
+			return err
+		}
 	}
-	return writeNew(ctx, ep.root, ".vela.json", b)
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if err = writeNew(ctx, ep.root, markerName, b); err != nil {
+		return err
+	}
+	ep.marker = m
+	ep.create = false
+	return nil
 }

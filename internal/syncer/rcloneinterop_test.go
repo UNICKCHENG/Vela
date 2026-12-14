@@ -3,6 +3,7 @@
 package syncer
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -15,7 +16,7 @@ import (
 func TestStandaloneRclone(t *testing.T) {
 	for _, mode := range []string{"full", "files", "content"} {
 		t.Run(mode, func(t *testing.T) {
-			s, _, _ := portableFixture(t, mode)
+			s, x, id := portableFixture(t, mode)
 			dir := t.TempDir()
 			file := filepath.Join(dir, "rclone.conf")
 			data, err := s.ExportConfig(true)
@@ -33,12 +34,17 @@ func TestStandaloneRclone(t *testing.T) {
 				}
 			}
 			dest := filepath.Join(dir, "plain")
-			cli("copy", "Vela-Photos:data", dest)
-			if read(t, filepath.Join(dest, "旅行.txt")) != "original" {
+			cli("copy", "Vela-Photos:", dest)
+			entries, err := os.ReadDir(dest)
+			if err != nil || len(entries) != 1 || read(t, filepath.Join(dest, "旅行.txt")) != "original" {
 				t.Fatal("restore failed")
 			}
 			write(t, filepath.Join(dest, "new.txt"), "from standalone rclone")
-			cli("copyto", filepath.Join(dest, "new.txt"), "Vela-Photos:data/new.txt")
+			cli("copyto", filepath.Join(dest, "new.txt"), "Vela-Photos:new.txt")
+			run(t, s, id, "", "ok")
+			if read(t, filepath.Join(x.Local, "new.txt")) != "from standalone rclone" {
+				t.Fatal("Vela missed file at crypt root")
+			}
 			cli("config", "create", "Additional", "s3", "provider", "AWS", "access_key_id", "fixture-key", "secret_access_key", "fixture-secret", "--non-interactive")
 			// Read a fresh copy after the CLI has rewritten the encrypted config.
 			profiles, err := engine.ReadProfiles(file, fixturePass, false)
@@ -69,7 +75,7 @@ func TestStandaloneRclone(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer v.Close(t.Context())
-			b, err := v.Read(t.Context(), "data/new.txt", 64)
+			b, err := v.Read(t.Context(), "new.txt", 64)
 			if err != nil || string(b) != "from standalone rclone" {
 				t.Fatal("reverse read", err)
 			}

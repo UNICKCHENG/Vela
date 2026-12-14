@@ -161,15 +161,12 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 		if t.Base != nil && (t.Marker.ID != "" || t.Crypt != "") {
 			return p, errors.New("目录标识丢失，已停止")
 		}
-		if err = s.journal(t.ID, Operation{Run: run, Phase: "initialize", Action: "marker", Path: ".vela.json"}); err != nil {
+		if err = s.journal(t.ID, Operation{Run: run, Phase: "initialize", Action: "marker", Path: markerName}); err != nil {
 			return p, err
 		}
-		markerID := randomID()
-		if err = ep.initialize(ctx, markerID); err != nil {
+		if err = ep.initialize(ctx, randomID()); err != nil {
 			return p, err
 		}
-		ep.marker.ID = markerID
-		ep.create = false
 	}
 	t.Marker = ep.marker
 	t.Total = p.Total

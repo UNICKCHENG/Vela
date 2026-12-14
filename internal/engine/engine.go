@@ -93,11 +93,12 @@ func (s setter) Set(k, v string) { s(k, v) }
 // Volume is an immutable view of a root. The cipher belongs to this view,
 // never to a global fs cache or a process-wide named crypt remote.
 type Volume struct {
-	backend   fs.Fs
-	base, dir string
-	cipher    *crypt.Cipher
-	plainData bool
-	local     string
+	backend    fs.Fs
+	base, dir  string
+	rootMarker string
+	cipher     *crypt.Cipher
+	plainData  bool
+	local      string
 }
 
 func join(a, b string) string {
@@ -111,6 +112,12 @@ func join(a, b string) string {
 }
 
 func (v Volume) Sub(p string) Volume { v.dir = join(v.dir, p); return v }
+
+// A sibling of a bucket would be a different bucket on the same service.
+func (v Volume) IsBucketRoot() bool {
+	return v.backend.Features().BucketBased && v.base == "" && v.dir != "" && !strings.Contains(v.dir, "/")
+}
+
 func (v Volume) key(p string, dir bool) string {
 	name := join(v.dir, p)
 	if v.cipher != nil && name != "" {
@@ -215,6 +222,10 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 	if e != nil {
 		return nil, classify(ctx, e)
 	}
+	marker := v.rootMarker
+	if dir != "" || v.dir != "" {
+		marker = ""
+	}
 	seen := map[string]bool{}
 	out := make([]Entry, 0, len(rows))
 	for _, r := range rows {
@@ -228,6 +239,10 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 		name := path.Base(r.Remote())
 		if join(base, name) != r.Remote() {
 			return nil, ErrUnsafe
+		}
+		if marker != "" && name == marker && file {
+			marker = ""
+			continue
 		}
 		if v.cipher != nil {
 			if file {
@@ -263,6 +278,9 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 			}
 		}
 		out = append(out, row)
+	}
+	if marker != "" {
+		return nil, ErrMissing
 	}
 	return out, ctx.Err()
 }

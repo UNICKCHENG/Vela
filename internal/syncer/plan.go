@@ -173,7 +173,7 @@ func validPath(k string) bool {
 		return false
 	}
 	for _, part := range strings.Split(k, "/") {
-		if !allowedComponent(part) || strings.TrimSpace(part) != part || strings.HasPrefix(strings.ToLower(part), ".vela-") || strings.EqualFold(part, ".vela.json") {
+		if !allowedComponent(part) || strings.TrimSpace(part) != part || strings.HasPrefix(strings.ToLower(part), ".vela-") || strings.EqualFold(part, markerName) {
 			return false
 		}
 	}
