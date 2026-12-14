@@ -1,6 +1,6 @@
 APP := build/Vela.app/Contents
 MYGO ?= mygo
-.PHONY: app dmg check check-macos try try-setup windows linux android ios notices
+.PHONY: app dmg check check-macos check-scale previews try try-setup windows linux android ios notices
 app: NOTICE_TARGET := darwin/$(shell go env GOARCH)
 app: notices
 	mkdir -p $(APP)/MacOS $(APP)/Resources build/Vela.iconset
@@ -19,13 +19,17 @@ dmg: app
 	sh scripts/package-macos.sh
 
 check:
-	go vet ./...
-	go test -race ./...
+	go test -race -vet=all ./...
 
 check-macos:
+	go test -race -vet=all -tags rcloneinterop -count=1 ./...
+
+check-scale:
+	VELA_SCALE=1 go test -count=1 -run '^TestEmbeddedScale$$' ./internal/syncer
+
+previews:
 	mkdir -p build/previews
-	go vet -tags rcloneinterop ./...
-	VELA_PREVIEW="$(CURDIR)/build/previews" VELA_SCALE=1 go test -tags rcloneinterop -count=1 ./...
+	VELA_PREVIEW="$(CURDIR)/build/previews" go test -count=1 ./internal/app
 
 try: app
 	open -n build/Vela.app --args --local-test

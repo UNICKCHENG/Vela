@@ -21,7 +21,7 @@ Start from a fork or a checkout of the repository. Create a short-lived branch f
 | `make app` | Build and ad hoc sign `build/Vela.app`. |
 | `make try` | Build and open a fresh local workspace with a simulated cloud. |
 | `make try-setup` | Open the first-run language picker in isolation. |
-| `make dmg` | Create and verify a macOS disk image and SHA-256 checksum. |
+| `make dmg` | Create and verify a macOS disk image and write its SHA-256 checksum. |
 
 ## Find the right package
 
@@ -45,7 +45,14 @@ gofmt -l main.go cmd internal
 make check
 ```
 
-`make check` runs Go vet and the race detector. Some tests start temporary loopback servers. To run the macOS integration suite, put a standalone `rclone` executable on `PATH` and run `make check-macos`. It checks configuration interoperability, exercises a local S3 server and simulated OAuth callbacks, runs the large-folder test and writes UI previews to `build/previews/`. It does not sign in to a real cloud account.
+`make check` runs all Go vet checks and tests with the race detector. Some tests start temporary loopback servers. To run the release suite, put a standalone `rclone` executable on `PATH` and run `make check-macos`. This also checks configuration interoperability, a local S3 server and simulated OAuth callbacks. No cloud account is required.
+
+Two additional checks are available locally on demand.
+
+| Command | When to use it |
+| --- | --- |
+| `make check-scale` | Exercise sync with 10,000 small files and a 1 GiB file after changes to scanning or transfers. |
+| `make previews` | Run the UI tests and save screenshots to `build/previews/` for visual review. |
 
 For sync changes, add a regression test beside the affected code. Use the same `make try` window for all four steps of this recovery check.
 
@@ -58,21 +65,23 @@ For UI changes, check the 930 × 620 desktop window, keyboard navigation, light 
 
 ## Continuous integration
 
-The [macOS workflow](.github/workflows/ci.yml) uses one Apple Silicon runner per eligible event. Go dependencies and build outputs are cached.
+The read-only [CI workflow](.github/workflows/ci.yml) handles pull requests and manual test builds. The [Release workflow](.github/workflows/release.yml) runs independently on version tags. Each eligible event uses one Apple Silicon runner. Go dependencies and build outputs are cached.
 
 | Event | What runs |
 | --- | --- |
-| Open, reopen or update a non-draft PR targeting `main`, or mark it ready for review | Check formatting, run `go vet ./...` and `go test -short ./...`. This covers the native UI, sync decisions, encryption and recovery without building an installer. |
-| Draft PR or a PR changing only Markdown and documentation images | No runner. A newer run for the same PR cancels the previous one. |
+| Open, reopen or update a non-draft PR targeting `main`, or mark it ready for review | Check formatting and run `go test -short -vet=all ./...`. This covers the native UI, sync decisions, encryption and recovery without building an installer. A newer run for the same PR cancels the previous one. |
+| Draft PR or a PR changing only Markdown, documentation images or `.gitignore` | No runner. |
 | Push to any branch, including merging a PR into `main` | No workflow. Use a PR for changes that need automated review. |
 | Manual run | Run the core checks and build a test DMG. No release is published. |
 | Push a version tag | Run the full release checks, build the DMG and publish the release. |
 
-For a test installer, select **Actions → macOS → Run workflow** and choose a branch. Download `vela-macos-arm64` from the run summary within seven days.
+For a test installer, select **Actions → CI → Run workflow** and choose a branch. Download `vela-macos-arm64` from the run summary within three days.
 
 ## Publish a macOS release
 
-Only the tag job has write access. It verifies the Go modules and runs `GOFLAGS=-race make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in the workflow along with the Go module. The same job builds and verifies the Apple Silicon DMG, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with generated notes, the installer and its SHA-256 file.
+Only the Release job has write access. It checks the version before installing dependencies, verifies the Go modules and runs `make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in `release.yml` along with the Go module. The same job builds and verifies the Apple Silicon DMG, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with the installer and its SHA-256 file.
+
+GitHub generates the changelog from merged pull requests. Use descriptive PR titles. The release opens with a brief description of Vela and installation guidance, even when there are no merged PRs.
 
 1. Set `version` in [mygo.json](mygo.json) and `CFBundleShortVersionString` in [Info.plist](packaging/macos/Info.plist) to the same numeric version. Merge the change and check out the exact commit you intend to release.
 2. Test the package locally with `RELEASE_TAG=v0.1.0-rc.1 make dmg`, substituting the intended tag. A tag must match the numeric version. Append `-alpha.1`, `-beta.1` or `-rc.1` for a numbered prerelease. Prereleases are excluded from Latest.

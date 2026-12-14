@@ -82,7 +82,7 @@ func TestFirstConnectionForm(t *testing.T) {
 				}
 				tt.Advance(300 * time.Millisecond)
 			}
-			capture(t, "providers-"+tag, tt.Image())
+			capture(t, "providers-"+tag, tt.Image)
 			for _, option := range []string{"Google Drive", "OneDrive", "Dropbox", a.tr("compatibleS3")} {
 				click(option)
 				if option == a.tr("compatibleS3") {
@@ -90,14 +90,14 @@ func TestFirstConnectionForm(t *testing.T) {
 					if !tt.HasExactText(a.tr("badEndpoint")) {
 						t.Fatal(tt.Texts())
 					}
-					capture(t, "other-"+tag, tt.Image())
+					capture(t, "other-"+tag, tt.Image)
 				} else {
 					click(a.tr("signIn"))
 					if !tt.HasExactText(a.tr("mismatch")) {
 						t.Fatal(tt.Texts())
 					}
 					if option == "Google Drive" {
-						capture(t, "google-"+tag, tt.Image())
+						capture(t, "google-"+tag, tt.Image)
 					}
 				}
 				click(a.tr("changeProvider"))
@@ -106,13 +106,13 @@ func TestFirstConnectionForm(t *testing.T) {
 			if !tt.HasExactText(a.tr("previewAccounts")) || !a.pendingAdd {
 				t.Fatal(tt.Texts())
 			}
-			capture(t, "import-"+tag, tt.Image())
+			capture(t, "import-"+tag, tt.Image)
 			click(a.tr("changeProvider"))
 			if err := tt.Click("Amazon S3"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Advance(300 * time.Millisecond)
-			capture(t, "s3-"+tag, tt.Image())
+			capture(t, "s3-"+tag, tt.Image)
 			if err := tt.Click(a.tr("addCloud")); err != nil || !tt.HasExactText(a.tr("needS3")) {
 				t.Fatal(err, tt.Texts())
 			}
@@ -147,7 +147,7 @@ func TestExportSettings(t *testing.T) {
 			if !tt.HasExactText(a.tr("exportKeyHelp")) {
 				t.Fatal(tt.Texts())
 			}
-			capture(t, "export-"+lang, tt.Image())
+			capture(t, "export-"+lang, tt.Image)
 			if err := tt.Click(a.tr("cancel")); err != nil {
 				t.Fatal(err)
 			}
@@ -155,7 +155,7 @@ func TestExportSettings(t *testing.T) {
 			if a.dialog.Peek() != "settings" {
 				t.Fatal("cancel")
 			}
-			capture(t, "settings-export-"+lang, tt.Image())
+			capture(t, "settings-export-"+lang, tt.Image)
 		})
 	}
 }

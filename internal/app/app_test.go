@@ -47,7 +47,7 @@ func TestNative(t *testing.T) {
 	}
 }
 
-func capture(t *testing.T, name string, img image.Image) {
+func capture(t *testing.T, name string, render func() *image.RGBA) {
 	t.Helper()
 	dir := os.Getenv("VELA_PREVIEW")
 	if dir == "" {
@@ -58,7 +58,7 @@ func capture(t *testing.T, name string, img image.Image) {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	if err = png.Encode(f, img); err != nil {
+	if err = png.Encode(f, render()); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -70,7 +70,7 @@ func TestRender(t *testing.T) {
 	for _, kind := range []string{"", "add"} {
 		a := preview()
 		a.dialog.Set(kind)
-		capture(t, "native"+kind, ui.Render(a.view, 1100, 660, 1))
+		capture(t, "native"+kind, func() *image.RGBA { return ui.Render(a.view, 1100, 660, 1) })
 	}
 }
 
@@ -126,14 +126,14 @@ func TestLocalTestUI(t *testing.T) {
 	}
 	click("新建同步")
 	waitFor("云端加密")
-	capture(t, "local-form", tt.Image())
+	capture(t, "local-form", tt.Image)
 	click("启用云端加密")
 	tt.Advance(300 * time.Millisecond)
-	capture(t, "local-encryption", tt.Image())
+	capture(t, "local-encryption", tt.Image)
 	click("启用云端加密")
 	click("检查变更")
 	waitFor("确认同步")
-	capture(t, "local-review", tt.Image())
+	capture(t, "local-review", tt.Image)
 	if _, e := os.Stat(filepath.Join(root, "Cloud", "Demo")); !os.IsNotExist(e) {
 		t.Fatal("preview wrote to target")
 	}
@@ -146,7 +146,7 @@ func TestLocalTestUI(t *testing.T) {
 	tt.Type("hello")
 	waitFor("Hello.txt")
 	waitFor("Local  ·  TestCloud")
-	capture(t, "search", tt.Image())
+	capture(t, "search", tt.Image)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
 	click("同步详情")
@@ -176,7 +176,7 @@ func TestLocalTestUI(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	tt.Type("17")
 	waitFor("分钟")
-	capture(t, "linked", tt.Image())
+	capture(t, "linked", tt.Image)
 	click("检查变更")
 	waitFor("确认同步")
 	click("确认同步")
@@ -228,7 +228,7 @@ func TestCompactRender(t *testing.T) {
 			}
 			view = func() { a.setupPanel(failure, ui.NewSignal(false), true, func() {}) }
 		}
-		capture(t, kind, ui.Render(view, 930, 620, 1))
+		capture(t, kind, func() *image.RGBA { return ui.Render(view, 930, 620, 1) })
 	}
 }
 
@@ -322,7 +322,7 @@ func TestCompactLocalizedDialogs(t *testing.T) {
 			}
 			end = bounds.X + bounds.W
 		}
-		capture(t, "detail-"+lang, tt.Image())
+		capture(t, "detail-"+lang, tt.Image)
 		tt.Close()
 	}
 }

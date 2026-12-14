@@ -54,19 +54,19 @@ func TestLanguageSettings(t *testing.T) {
 		}
 		tt.Advance(300 * time.Millisecond)
 		if tag == "ko" {
-			capture(t, "settings-ko", tt.Image())
+			capture(t, "settings-ko", tt.Image)
 		}
 		if a.lang.Peek() != tag || a.dialog.Peek() != "settings" || !tt.HasExactText(a.tr("appearance")) || a.filter.Peek() != 1 {
 			t.Fatal(a.lang.Peek(), tt.Texts())
 		}
 	}
-	capture(t, "settings-en", tt.Image())
+	capture(t, "settings-en", tt.Image)
 	if err := tt.Click("Dark"); err != nil {
 		t.Fatal(err)
 	}
 	tt.SetDark(true)
 	tt.Advance(400 * time.Millisecond)
-	capture(t, "settings-dark", tt.Image())
+	capture(t, "settings-dark", tt.Image)
 	tt.SetDark(false)
 	if err := tt.Click("Done"); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestLanguageSettings(t *testing.T) {
 	if !tt.HasText("Syncing 1 folder") {
 		t.Fatal(tt.Texts())
 	}
-	capture(t, "home-en", tt.Image())
+	capture(t, "home-en", tt.Image)
 }
 
 func TestLanguageDuringSetup(t *testing.T) {
@@ -85,14 +85,14 @@ func TestLanguageDuringSetup(t *testing.T) {
 	loaded := ui.NewSignal(false)
 	tt := ui.NewTester(func() { a.setupPanel(failure, loaded, true, func() { failure.Set("") }) }, 930, 620)
 	defer tt.Close()
-	capture(t, "first-run", tt.Image())
+	capture(t, "first-run", tt.Image)
 	if err := tt.Click("한국어"); err != nil {
 		t.Fatal(err)
 	}
 	if !tt.HasExactText("동기화 폴더 준비 중") || a.lang.Peek() != "ko" {
 		t.Fatal(tt.Texts())
 	}
-	capture(t, "first-run-ko", tt.Image())
+	capture(t, "first-run-ko", tt.Image)
 	if err := tt.Click("English"); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestStartupOrder(t *testing.T) {
 				if a.scheduled {
 					t.Fatal("activity started before language was chosen")
 				}
-				capture(t, "ready", tt.Image())
+				capture(t, "ready", tt.Image)
 			}
 			if err := tt.Click("English"); err != nil {
 				t.Fatal(err)
@@ -168,7 +168,7 @@ func TestTranslatedForms(t *testing.T) {
 		if !tt.HasExactText(a.tr("autoInterval")) {
 			t.Error(tt.Texts())
 		}
-		capture(t, "form-"+lang, tt.Image())
+		capture(t, "form-"+lang, tt.Image)
 		tt.Close()
 	}
 }
@@ -191,7 +191,7 @@ func TestLocalizedOverview(t *testing.T) {
 			}
 			tt := ui.NewTester(a.view, 930, 620)
 			defer tt.Close()
-			capture(t, "overview-"+tag, tt.Image())
+			capture(t, "overview-"+tag, tt.Image)
 			if _, ok := tt.Find(a.timestamp(at)); !ok {
 				t.Fatal("missing timestamp", a.timestamp(at))
 			}

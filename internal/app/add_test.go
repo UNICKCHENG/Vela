@@ -79,7 +79,7 @@ func TestHeatmapHover(t *testing.T) {
 	if popup, ok := tt.Find(tip); !ok || popup.W <= cell.W {
 		t.Fatal("missing activity tooltip", tip)
 	}
-	capture(t, "activity-hover", tt.Image())
+	capture(t, "activity-hover", tt.Image)
 }
 
 func TestActivityPreview(t *testing.T) {
@@ -119,7 +119,7 @@ func TestActivityPreview(t *testing.T) {
 		tt := ui.NewTester(a.view, 1100, 640)
 		tt.SetDark(true)
 		tt.Advance(350 * time.Millisecond)
-		capture(t, "vela-"+tag, tt.Image())
+		capture(t, "vela-"+tag, tt.Image)
 		tt.Close()
 	}
 }
