@@ -326,3 +326,35 @@ func TestCompactLocalizedDialogs(t *testing.T) {
 		tt.Close()
 	}
 }
+
+func TestSidebarTitleBar(t *testing.T) {
+	a := preview()
+	tt := ui.NewTester(a.view, 930, 620)
+	defer tt.Close()
+	check := func(key string, x, y float32) {
+		t.Helper()
+		r, ok := tt.Find(a.tr(key))
+		if !ok || r.X < x || r.Center().Y < y-.5 || r.Center().Y > y+.5 {
+			t.Fatalf("%s: %+v, want left >= %v and center Y %v", key, r, x, y)
+		}
+	}
+	// macOS can report a 66 pt title bar with the buttons centered at 26 pt.
+	tt.SetTitleBar(ui.TitleBar{Left: 79, Height: 66, Bottom: 33})
+	check("sidebarHide", 79, 26)
+	if err := tt.Click(a.tr("sidebarHide")); err != nil {
+		t.Fatal(err)
+	}
+	check("sidebarExpand", 89, 26)
+	check("search", 89, 26)
+	tt.SetTitleBar(ui.TitleBar{Left: 94, Height: 44, Bottom: 29})
+	check("sidebarExpand", 104, 22)
+	tt.SetTitleBar(ui.TitleBar{})
+	check("sidebarExpand", 30, 33)
+	if r, _ := tt.Find(a.tr("sidebarExpand")); r.X > 31 {
+		t.Fatalf("full screen kept the traffic light inset: %+v", r)
+	}
+	if err := tt.Click(a.tr("sidebarExpand")); err != nil {
+		t.Fatal(err)
+	}
+	check("sidebarHide", 0, 27)
+}

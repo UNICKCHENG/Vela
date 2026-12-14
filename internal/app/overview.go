@@ -43,7 +43,24 @@ func (a *app) view() {
 	ui.DialogFor(a.dialog, a.sheet)
 }
 
+// Match the native title bar without moving the content below the toolbar.
+func toolbar(height float32) s.Attr {
+	bar := ui.Current().TitleBar()
+	return s.Of(row, s.Height(height), s.NoShrink(true), s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		if b.Left == 0 || b.Bottom == 0 {
+			return s.Attr{}
+		}
+		// The macOS title bar can extend below the 14 pt traffic lights.
+		const lightRadius = 7
+		center := b.Bottom - lightRadius
+		return s.Padding(0, 0, max(0, height-max(32, 2*center)), 0)
+	}))
+}
+
 func (a *app) layout() {
+	const inset = 30
+	bar := ui.Current().TitleBar()
 	tasks := ui.NewMemoFunc(func() []syncer.Status {
 		page := a.page.Get()
 		all := a.tasks.Get()
@@ -60,11 +77,14 @@ func (a *app) layout() {
 	}, slices.Equal[[]syncer.Status])
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		ui.Show(func() bool { return !a.collapsed.Get() }, a.sidebar)
-		ui.Column().Style(grow, s.Background(bg), s.Padding(0, 30)).Children(func() {
-			ui.Row().Style(row, s.Height(66), s.NoShrink(true)).DragWindow().Children(func() {
+		ui.Column().Style(grow, s.Background(bg), s.Padding(0, inset)).Children(func() {
+			ui.Row().Style(toolbar(66)).DragWindow().Children(func() {
 				ui.Show(a.collapsed, func() {
-					ui.Box().Style(s.Width(84))
-					ib("panel-left", a.tr("sidebarExpand"), func() { a.collapsed.Set(false) })
+					ui.Box().Style(s.NoShrink(true), s.Dynamic(func() s.Attr {
+						return s.Padding(0, 0, 0, max(0, bar.Get().Left+10-inset))
+					})).Children(func() {
+						ib("panel-left", a.tr("sidebarExpand"), func() { a.collapsed.Set(false) })
+					})
 				})
 				ui.Text(func() string {
 					switch a.page.Get() {
@@ -186,7 +206,7 @@ func provider(typ string) string {
 
 func (a *app) sidebar() {
 	ui.Column().Style(s.Width(210), s.NoShrink(true), s.Padding(0, 12, 18, 12), s.Background(s.LightDark(s.RGBA(220, 235, 253, .62), s.RGBA(18, 32, 49, .64)))).Children(func() {
-		ui.Row().Style(row, s.Height(54)).DragWindow().Children(func() { ui.Spacer(); ib("panel-left", a.tr("sidebarHide"), func() { a.collapsed.Set(true) }) })
+		ui.Row().Style(toolbar(54)).DragWindow().Children(func() { ui.Spacer(); ib("panel-left", a.tr("sidebarHide"), func() { a.collapsed.Set(true) }) })
 		ui.Row().Style(row, s.Padding(0, 10), s.Height(68)).DragWindow().Children(func() { icon("vela", 28, blue); ui.Text("Vela").Style(s.FontSize(22), s.FontWeight(s.Bold)) })
 		nav := func(key, label, svg string) {
 			ui.Row().Style(selectionMotion).Role(ui.RoleButton).Focusable().Label(label).OnClick(func() {
