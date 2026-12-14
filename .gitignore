@@ -1,5 +1,45 @@
+# Go and MyGo build and test output
 /build/
 /vela
 .mygo/
 .cache/
+*.test
+*.prof
+coverage.out
+coverage.html
+__debug_bin*
+
+# macOS metadata and local installer copies
 .DS_Store
+._*
+/Vela.app/
+/Vela-*-macOS-*.dmg
+/Vela-*-macOS-*.dmg.sha256
+
+# Local credentials and rclone exports
+.env
+.env.local
+.env.*.local
+accounts.conf
+.accounts-*
+.rclone.conf
+rclone.conf
+rclone.conf.old
+Vela-rclone*.conf
+
+# Vela sync metadata, backups and in-progress transfers
+.vela.json
+.vela-history/
+.vela-part-*
+
+# Local coding agent settings and instructions
+.codex/
+.claude/
+.agents/
+.cursor/
+.gemini/
+.opencode/
+.windsurf/
+GEMINI.md
+.cursorrules
+.windsurfrules
