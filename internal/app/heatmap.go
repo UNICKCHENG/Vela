@@ -55,16 +55,20 @@ func heatLevel(n int) int {
 
 func (a *app) heatmap(tasks *ui.Memo[[]syncer.Status]) {
 	c := ui.Current()
-	day := ui.NewSignal(time.Time{})
-	var cancel func()
-	var midnight func()
-	midnight = func() {
+	today := func() time.Time {
 		now := time.Now()
-		today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-		day.Set(today)
-		cancel = c.After(time.Until(today.AddDate(0, 0, 1)), midnight)
+		return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	}
-	midnight()
+	day := ui.NewSignal(today())
+	var cancel func()
+	var schedule func()
+	schedule = func() {
+		cancel = c.After(time.Until(day.Peek().AddDate(0, 0, 1)), func() {
+			day.Set(today())
+			schedule()
+		})
+	}
+	schedule()
 	ui.OnCleanup(func() { cancel() })
 	ui.Column().Style(s.NoShrink(true), s.Gap(8), s.Width(syncer.ActivityWeeks*14-3)).Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {

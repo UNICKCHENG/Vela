@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -41,6 +42,9 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 			} else {
 				file := filepath.Join(state, "accounts.conf")
 				service, err = syncer.New(file, state)
+				if err == nil && !syncer.Mobile {
+					service.UseFolderKeys(mygo.Secrets.Service("local.vela.sync.folders"))
+				}
 				_, statErr := os.Lstat(file)
 				firstRun = os.IsNotExist(statErr)
 			}
@@ -92,7 +96,9 @@ func (a *app) setupFrame(content func()) {
 		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Width(s.Fill), s.Height(56)).DragWindow()
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(620), s.Gap(28)).Children(func() {
 			ui.Row().Style(row, s.Gap(14), s.Height(154), s.Padding(0, 34), s.Radius(19), s.Overflow(s.Clip), s.Background(s.LightDark(s.Hex("#edf6ff"), s.Hex("#192e48")))).DragWindow().Children(func() {
-				ui.Image(lakes[ui.Current().Theme().Dark]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(s.Percent(75)), s.Height(154))
+				ui.Dynamic(func() {
+					ui.Image(lakes[ui.Current().Theme().Dark]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(s.Percent(75)), s.Height(154))
+				})
 				icon("vela", 48, blue)
 				ui.Text("Vela").Style(s.FontSize(34), s.FontWeight(s.Bold))
 			})

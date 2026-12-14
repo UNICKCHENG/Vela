@@ -63,6 +63,7 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	defer s.jobs.Done()
 	defer s.changed()
 	s.changed()
+	renew := t.Locked
 	var p Plan
 	var err error
 	select {
@@ -72,6 +73,8 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	case <-ctx.Done():
 		err = ctx.Err()
 	}
+	oldRef := t.KeyRef
+	keyFailed := err == nil && !s.saveFolderKey(&t, secret, renew)
 	if err != nil && ctx.Err() != nil {
 		err = ctx.Err()
 	}
@@ -102,13 +105,16 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 		finished := time.Now()
 		t.Updated = finished.Unix()
 		t.recordChanges(finished, len(p.Changes))
+		if keyFailed {
+			t.Message = "同步已完成，但未能将密码保存到钥匙串。"
+		}
 		if t.Frequency == "仅执行一次" {
 			t.State = "pause"
 		}
 	}
 	if t.State != "review" {
 		msg := t.Message
-		if err == nil {
+		if err == nil && !keyFailed {
 			msg = fmt.Sprintf("已校验 %d 项变更", len(p.Changes))
 		}
 		t.History = append([]Event{{time.Now().Unix(), t.Name, msg}}, t.History[:min(len(t.History), 29)]...)
@@ -117,7 +123,14 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 		t.State = "error"
 		t.Message = "同步记录保存失败，请检查磁盘"
 		t.Base = s.tasks[t.ID].Base
+		if oldRef != t.KeyRef {
+			s.dropKeyLocked(t.KeyRef)
+			t.KeyRef = oldRef
+		}
 	} else if err == nil {
+		if t.KeyRef != oldRef {
+			s.dropKeyLocked(oldRef)
+		}
 		_ = os.Remove(filepath.Join(s.home, t.ID+".pending"))
 	}
 	s.tasks[t.ID] = &t
@@ -134,80 +147,28 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 		return empty, err
 	}
 	defer ep.root.Close(ctx)
-	if t.Crypt != "" && ep.create && len([]rune(secret)) < 12 {
-		return empty, errors.New("新密码至少需要 12 个字符")
-	}
-	t.Locked = false
-	now, err := ep.snapshot(ctx, *t)
+	p, now, err := ep.plan(ctx, t, secret)
 	if err != nil {
 		return empty, err
 	}
-	if t.FromCloud && t.Base == nil && t.Marker.ID == "" && len(now.Remote) == 0 {
-		return empty, errors.New("未找到云端文件，请选择已有数据的文件夹。")
-	}
-	base := t.Base
-	// A persisted marker means this task already passed the initial empty-side check.
-	// After an interrupted first run either side may have a verified subset.
-	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
-		base = &Snapshot{}
-	}
-	p, err := compare(t.Spec, base, now)
-	if err != nil {
-		return empty, err
-	}
-	if Mobile {
-		var additions []Change
-		for _, x := range p.Changes {
-			if strings.HasPrefix(x.Action, "remove") {
-				return empty, engine.ErrUnsafe
-			}
-			if !x.Replace {
-				additions = append(additions, x)
-				continue
-			}
-			if verify(ctx, ep.local, ep.data, []string{x.Path}) != nil {
-				return empty, errors.New("移动端暂不覆盖文件，请先处理同名文件。")
-			}
-			p.Total -= x.Size
-		}
-		p.Changes = additions
-	}
-	if len(p.Conflicts) > 0 {
-		identical := true
-		for _, name := range p.Conflicts {
-			x, l := now.Local[name]
-			y, r := now.Remote[name]
-			if !l || !r || x.Size != y.Size {
-				identical = false
-				break
-			}
-		}
-		if identical {
-			checkErr := verify(ctx, ep.local, ep.data, p.Conflicts)
-			if checkErr == nil {
-				p.Conflicts = nil
-			}
-		}
-	}
-	p.Digest = digest([]any{p.Digest, ep.marker, ep.create})
 	// Every first transfer, removal or unexpected overwrite requires a matching fresh plan.
 	if len(p.Conflicts) > 0 || ((Mobile || interrupted || t.Base == nil || p.Risk || approval != "") && p.Digest != approval) {
 		return p, review
 	}
 	if ep.create {
-		if t.Base != nil {
+		// A previously download-only folder can have a baseline without
+		// a marker. open has already rejected missing or replaced known markers.
+		if t.Base != nil && (t.Marker.ID != "" || t.Crypt != "") {
 			return p, errors.New("目录标识丢失，已停止")
-		}
-		if t.Crypt != "" && len(now.Local) == 0 {
-			return p, errors.New("加密新目录需要至少一个本地文件")
 		}
 		if err = s.journal(t.ID, Operation{Run: run, Phase: "initialize", Action: "marker", Path: ".vela.json"}); err != nil {
 			return p, err
 		}
-		if err = ep.initialize(ctx, t.ID); err != nil {
+		markerID := randomID()
+		if err = ep.initialize(ctx, markerID); err != nil {
 			return p, err
 		}
-		ep.marker.ID = t.ID
+		ep.marker.ID = markerID
 		ep.create = false
 	}
 	t.Marker = ep.marker
@@ -290,4 +251,67 @@ func consistent(before, after Snapshot, p Plan) bool {
 		}
 	}
 	return digest(before) == digest(after)
+}
+
+func (ep endpoint) plan(ctx context.Context, t *Task, secret string) (p Plan, now Snapshot, err error) {
+	if t.Crypt != "" && ep.create && len([]rune(secret)) < 12 {
+		return Plan{}, now, errors.New("新密码至少需要 12 个字符")
+	}
+	t.Locked = false
+	now, err = ep.snapshot(ctx, *t)
+	if err != nil {
+		return Plan{}, now, err
+	}
+	if t.Crypt != "" && ep.create && len(now.Local) == 0 {
+		return Plan{}, now, errors.New("加密新目录需要至少一个本地文件")
+	}
+	if t.FromCloud && t.Base == nil && t.Marker.ID == "" && len(now.Remote) == 0 {
+		return Plan{}, now, errors.New("未找到云端文件，请选择已有数据的文件夹。")
+	}
+	base := t.Base
+	// A persisted marker means this task already passed the initial empty-side check.
+	// After an interrupted first run either side may have a verified subset.
+	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
+		base = &Snapshot{}
+	}
+	p, err = compare(t.Spec, base, now)
+	if err != nil {
+		return Plan{}, now, err
+	}
+	if Mobile {
+		var additions []Change
+		for _, x := range p.Changes {
+			if strings.HasPrefix(x.Action, "remove") {
+				return Plan{}, now, engine.ErrUnsafe
+			}
+			if !x.Replace {
+				additions = append(additions, x)
+				continue
+			}
+			if verify(ctx, ep.local, ep.data, []string{x.Path}) != nil {
+				return Plan{}, now, errors.New("移动端暂不覆盖文件，请先处理同名文件。")
+			}
+			p.Total -= x.Size
+		}
+		p.Changes = additions
+	}
+	if len(p.Conflicts) > 0 {
+		identical := true
+		for _, name := range p.Conflicts {
+			x, l := now.Local[name]
+			y, r := now.Remote[name]
+			if !l || !r || x.Size != y.Size {
+				identical = false
+				break
+			}
+		}
+		if identical {
+			checkErr := verify(ctx, ep.local, ep.data, p.Conflicts)
+			if checkErr == nil {
+				p.Conflicts = nil
+			}
+		}
+	}
+	p.Digest = digest([]any{p.Digest, ep.marker, ep.create})
+	return p, now, nil
 }

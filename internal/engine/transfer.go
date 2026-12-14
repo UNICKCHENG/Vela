@@ -43,7 +43,10 @@ func (v Volume) Read(ctx context.Context, p string, limit int64) ([]byte, error)
 	}
 	defer r.Close()
 	data, e := io.ReadAll(io.LimitReader(r, limit+1))
-	if e != nil || int64(len(data)) > limit {
+	if e != nil {
+		return nil, classify(ctx, e)
+	}
+	if int64(len(data)) > limit {
 		return nil, ErrIO
 	}
 	return data, ctx.Err()

@@ -13,6 +13,7 @@ import (
 )
 
 type Spec struct {
+	Remember                                                         bool `json:",omitempty"`
 	Name, Local, Cloud, Remote, Direction, Frequency, Crypt, Exclude string
 	Mirror                                                           bool
 	FromCloud                                                        bool `json:",omitempty"`

@@ -27,6 +27,7 @@ import (
 var Version = fs.VersionTag
 
 var (
+	ErrDecrypt = errors.New("密码错误或云端校验文件损坏")
 	ErrMissing = errors.New("云端目录不存在")
 	ErrIO      = errors.New("rclone 操作失败，请检查连接、访问权限和可用空间")
 	ErrChanged = errors.New("本地文件已变化，请重新检查")
@@ -55,6 +56,8 @@ func classify(ctx context.Context, err error) error {
 	switch {
 	case err == nil:
 		return nil
+	case errors.Is(err, crypt.ErrorEncryptedBadBlock):
+		return ErrDecrypt
 	case errors.Is(err, fs.ErrorDirNotFound), errors.Is(err, fs.ErrorObjectNotFound):
 		return ErrMissing
 	case errors.Is(err, os.ErrPermission), errors.Is(err, fs.ErrorPermissionDenied):
@@ -143,8 +146,11 @@ func (v Volume) Encrypt(password, mode string) (Volume, error) {
 	return v.wrapped(opts)
 }
 
+// ValidCryptMode lists the on-disk modes understood by this version of Vela.
+func ValidCryptMode(mode string) bool { return mode == "full" || mode == "files" || mode == "content" }
+
 func cryptOptions(password, mode string) (map[string]string, error) {
-	if password == "" || mode != "full" && mode != "content" {
+	if password == "" || !ValidCryptMode(mode) {
 		return nil, ErrConfig
 	}
 	obscured, e := obscure.Obscure(password)
@@ -155,7 +161,11 @@ func cryptOptions(password, mode string) (map[string]string, error) {
 	if mode == "content" {
 		nameMode = "off"
 	}
-	return map[string]string{"password": obscured, "filename_encryption": nameMode}, nil
+	opts := map[string]string{"password": obscured, "filename_encryption": nameMode}
+	if mode == "files" {
+		opts["directory_name_encryption"] = "false"
+	}
+	return opts, nil
 }
 
 func (v Volume) Close(ctx context.Context) {

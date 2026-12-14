@@ -30,7 +30,7 @@ func validate(s Spec) error {
 	}
 	if (s.FromCloud && s.Direction == "up") || (s.Mirror && s.Direction == "both") ||
 		(s.Direction != "both" && s.Direction != "up" && s.Direction != "down") ||
-		(s.Crypt != "" && s.Crypt != "full" && s.Crypt != "content") {
+		(s.Crypt != "" && !engine.ValidCryptMode(s.Crypt)) {
 		return errors.New("同步选项无效")
 	}
 	if strings.ContainsAny(s.Exclude, "\r\n\x00") || len(s.Exclude) > 640 {

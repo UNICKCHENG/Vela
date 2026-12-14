@@ -13,7 +13,7 @@ import (
 // Only this opt-in interoperability test executes the user's rclone.
 // Use an isolated home, explicit config and synthetic passwords throughout.
 func TestStandaloneRclone(t *testing.T) {
-	for _, mode := range []string{"full", "content"} {
+	for _, mode := range []string{"full", "files", "content"} {
 		t.Run(mode, func(t *testing.T) {
 			s, _, _ := portableFixture(t, mode)
 			dir := t.TempDir()

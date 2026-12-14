@@ -15,6 +15,7 @@ import (
 )
 
 type Status struct {
+	KeyRef string `json:",omitempty"`
 	Spec
 	ID, State, Message   string
 	Done, Total, Updated int64
@@ -36,6 +37,7 @@ type Task struct {
 }
 
 type Service struct {
+	keys       FolderKeys
 	sources    []string
 	testRoot   string
 	mu         sync.Mutex
@@ -122,6 +124,7 @@ func (s *Service) Close() {
 	}
 	s.mu.Unlock()
 	s.jobs.Wait()
+	clear(s.secrets)
 	s.c.Clear()
 	s.lock.Close()
 }

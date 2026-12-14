@@ -27,7 +27,7 @@ type endpoint struct {
 func readMarker(ctx context.Context, root engine.Volume) (marker, error) {
 	var m marker
 	b, e := root.Read(ctx, ".vela.json", 1024)
-	if e != nil || json.Unmarshal(b, &m) != nil || m.Version != 1 || len(m.ID) != 32 || m.Mode != "" && m.Mode != "full" && m.Mode != "content" {
+	if e != nil || json.Unmarshal(b, &m) != nil || m.Version != 1 || len(m.ID) != 32 || m.Mode != "" && !engine.ValidCryptMode(m.Mode) {
 		return marker{}, errors.New("无法读取云端恢复信息")
 	}
 	return m, nil
@@ -120,7 +120,10 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 		ep.backup = ep.encrypted.Sub("history")
 		if m.ID != "" {
 			b, e := ep.encrypted.Read(ctx, "verify", 128)
-			if e != nil || string(b) != "Vela/1/"+m.ID {
+			if e != nil && !errors.Is(e, missing) {
+				return ep, e
+			}
+			if string(b) != "Vela/1/"+m.ID {
 				return ep, wrongPassword
 			}
 		}

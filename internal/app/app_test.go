@@ -150,6 +150,22 @@ func TestLocalTestUI(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(250 * time.Millisecond)
 	click("同步详情")
+	click("编辑同步")
+	waitFor("保存")
+	waitFor("仅下载")
+	waitFor("仅上传")
+	tt.Advance(300 * time.Millisecond)
+	capture(t, "edit-sync", tt.Image)
+	click("仅上传")
+	click("检查变更")
+	waitFor("确认同步")
+	click("取消")
+	waitFor("检查变更")
+	if service.Statuses()[0].Direction != "both" {
+		t.Fatal("preview changed the task")
+	}
+	click("取消")
+	click("同步详情")
 	click("暂停")
 	waitFor("1 个文件夹已暂停")
 	click("继续同步")
@@ -188,6 +204,7 @@ func TestLocalTestUI(t *testing.T) {
 		t.Fatal("missing restored file", err)
 	}
 	click("同步详情")
+	click("编辑同步")
 	waitFor("自定义")
 	waitFor("分钟")
 }
@@ -288,7 +305,7 @@ func TestFilterAndLiveDetails(t *testing.T) {
 	if err := tt.Click(data[0].Name); err != nil {
 		t.Fatal(err)
 	}
-	if tt.HasExactText("保存") || !tt.HasExactText("暂停") {
+	if tt.HasExactText("编辑同步") || !tt.HasExactText("暂停") {
 		t.Fatal(tt.Texts())
 	}
 	done := data[0]
@@ -296,7 +313,7 @@ func TestFilterAndLiveDetails(t *testing.T) {
 	done.Message = "校验完成"
 	a.tasks.Set([]syncer.Status{done})
 	tt.Advance(300 * time.Millisecond)
-	if !tt.HasExactText("保存") || !tt.HasExactText("校验完成") {
+	if !tt.HasExactText("编辑同步") || !tt.HasExactText("校验完成") {
 		t.Fatal(tt.Texts())
 	}
 }
@@ -315,7 +332,7 @@ func TestCompactLocalizedDialogs(t *testing.T) {
 		}
 		tt.Advance(350 * time.Millisecond)
 		var end float32
-		for _, key := range []string{"removeSync", "pause", "save", "runNow"} {
+		for _, key := range []string{"removeSync", "pause", "editSync", "runNow"} {
 			bounds, ok := tt.Find(a.tr(key))
 			if !ok || bounds.X < end || bounds.X+bounds.W > 733 || bounds.Y+bounds.H > 620 {
 				t.Errorf("%s %s: %v", lang, key, bounds)

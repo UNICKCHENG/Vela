@@ -13,7 +13,7 @@ Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/
 
 **Developer preview · macOS first · [MIT](LICENSE)**
 
-For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.1.3-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
+For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.1.4-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
 
 Vela checks for stable releases daily. Open **Settings → Check for Updates** to check now or turn off automatic checks. If the repository is private, sign in to GitHub CLI with an account that has access, or use the GitHub link to download manually. Vela verifies the DMG against GitHub’s SHA-256 digest before you open it. Let sync finish, quit Vela, then drag the new app to Applications and replace the old copy.
 
@@ -29,7 +29,7 @@ make try
 2. Choose **Add Sync → New Sync**. Keep the defaults, select **Review Changes**, then **Start Sync**. Look for `Hello.txt` in `Cloud/Demo`.
 3. Create a file in `Cloud/Demo` and run the sync again. It should appear in `Local`.
 
-Each test session starts fresh. Quit the test window and run `open -n build/Vela.app` to connect a real account. To build a drag-and-drop installer, run `make dmg`. The disk image in `build/` is for the Mac's current architecture.
+Each test session starts fresh. Press **⌘Q** to quit test mode and run `open -n build/Vela.app` to connect a real account. To build a drag-and-drop installer, run `make dmg`. The disk image in `build/` is for the Mac's current architecture.
 
 ## Connect storage
 
@@ -50,7 +50,7 @@ New Google Drive connections default to **Limited access** (`drive.file`). Only 
 
 Press **⌘N** to add a sync. For the first two-way sync, start with one side empty.
 
-- **New Sync** starts with files on your Mac. Choose an empty cloud folder. You can encrypt contents alone or contents and names.
+- **New Sync** starts with files on your Mac. Choose an empty cloud folder. Encrypt file contents only, include file names, or include both file and folder names.
 - **Link Existing Folder** starts with files in the cloud. Choose the original cloud folder and an empty local folder. If Vela encrypted it, enter the original folder password. If you imported a `crypt` remote, select it directly and leave additional encryption off.
 
 Review the paths and proposed changes before you start. Two-way sync stops when the same file has conflicting edits. One-way sync keeps files found only at the destination unless you enable mirroring, which moves those files to history after review.
@@ -60,6 +60,8 @@ Review the paths and proposed changes before you start. Two-way sync stops when 
 
 ## Day to day
 
+- Closing the window keeps sync running. Click the menu bar icon to check progress or open a folder’s sync details. Click outside to dismiss the panel. Press **⌘Q** to quit Vela. After a restart, enter the master password once. You can opt to save folder passwords in macOS Keychain so those folders unlock with your connections.
+- Open **Sync Details → Edit Sync** to change folders, direction, schedule or exclusions. To change encryption, select a new empty cloud folder. Review the plan before syncing. The previous folder stays intact.
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index. The activity grid counts verified file changes over the last 18 weeks.
 - To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. [Recover files with or without Vela](docs/recovery.md).

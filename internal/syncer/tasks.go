@@ -8,18 +8,12 @@ import (
 	"strings"
 )
 
-func (s *Service) Add(ctx context.Context, spec Spec, secret string) (string, error) {
+func (s *Service) prepare(ctx context.Context, spec Spec, initial bool) (string, error) {
 	if e := validate(spec); e != nil {
 		return "", e
 	}
 	if !validFrequency(spec.Frequency) {
 		return "", invalidMinutes
-	}
-	if spec.Name == "" {
-		spec.Name = filepath.Base(spec.Local)
-	}
-	if spec.Crypt == "" {
-		secret = ""
 	}
 	cloud, err := s.c.cloud(ctx, spec.Cloud)
 	if err != nil {
@@ -35,7 +29,7 @@ func (s *Service) Add(ctx context.Context, spec Spec, secret string) (string, er
 	if err != nil {
 		return "", err
 	}
-	if spec.FromCloud && spec.Direction == "both" {
+	if initial && spec.FromCloud && spec.Direction == "both" {
 		// A new Mac may have only Finder metadata in its destination.
 		entries, err := os.ReadDir(spec.Local)
 		if err != nil {
@@ -46,6 +40,20 @@ func (s *Service) Add(ctx context.Context, spec Spec, secret string) (string, er
 				return "", errors.New("首次关联双向同步时，请选择本地空文件夹。")
 			}
 		}
+	}
+	return local, nil
+}
+
+func (s *Service) Add(ctx context.Context, spec Spec, secret string) (string, error) {
+	local, err := s.prepare(ctx, spec, true)
+	if err != nil {
+		return "", err
+	}
+	if spec.Name == "" {
+		spec.Name = filepath.Base(spec.Local)
+	}
+	if spec.Crypt == "" {
+		secret = ""
 	}
 	t := &Task{Status: Status{Spec: spec, ID: randomID(), State: "pause"}, LocalID: local}
 	s.mu.Lock()
@@ -127,6 +135,7 @@ func (s *Service) Remove(id string) error {
 		return errors.New("无法移除任务")
 	}
 	_ = os.Remove(filepath.Join(s.home, id+".pending"))
+	s.dropKeyLocked(s.tasks[id].KeyRef)
 	delete(s.tasks, id)
 	delete(s.secrets, id)
 	delete(s.pending, id)

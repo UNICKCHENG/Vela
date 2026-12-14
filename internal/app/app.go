@@ -2,20 +2,25 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"image/png"
 	"log"
 	"os"
 	"os/signal"
+	"runtime"
 	"slices"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vela/internal/desktop"
 	"vela/internal/syncer"
 )
 
@@ -63,7 +68,12 @@ func Run() {
 				}
 			})
 		}
-		app.win.OnClosed(mygo.App.Quit)
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			app.tray = desktop.Attach(app.win, trayIcon(), app.trayLabels, app.trayPanel, app.trayHeight)
+		}
+		if app.tray == nil {
+			app.win.OnClosed(mygo.App.Quit)
+		}
 		done := make(chan os.Signal, 1)
 		signal.Notify(done, os.Interrupt, syscall.SIGTERM)
 		go func() { <-done; signal.Stop(done); mygo.App.Quit() }()
@@ -74,6 +84,7 @@ func Run() {
 }
 
 type app struct {
+	tray                  *desktop.Session
 	updates               *updates
 	lifetime              context.Context
 	jobs                  sync.WaitGroup
@@ -156,6 +167,7 @@ func (a *app) loadConfig(c *ui.Context, password string) {
 				a.close()
 			}
 			a.clouds.Set(clouds)
+			a.refresh()
 			if !a.scheduled {
 				a.scheduled = true
 				a.core.Schedule()
@@ -194,4 +206,14 @@ func (a *app) openAdd() {
 		return
 	}
 	a.dialog.Set("add")
+}
+
+func trayIcon() []byte {
+	img := ui.Render(func() {
+		ui.Current().Root().Style(s.Background(s.Transparent))
+		icon("vela", 16, blue)
+	}, 16, 16, 2)
+	var buf bytes.Buffer
+	_ = png.Encode(&buf, img)
+	return buf.Bytes()
 }

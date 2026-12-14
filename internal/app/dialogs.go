@@ -89,6 +89,10 @@ func (a *app) sheet(kind string, panel ui.Element) {
 		return
 	}
 	t := a.find(id)
+	if action == "edit" {
+		a.syncDialog(ui.Current(), &t)
+		return
+	}
 	headline := map[string]string{"cloud": a.tr("connect"), "add": a.tr("add"), "review": a.tr("review"), "detail": a.tr("details"), "search": a.tr("search"), "unlock": a.tr("unlockCloud"), "remove": a.tr("removeSync")}[action]
 	ui.Text(headline).Style(title)
 	c := ui.Current()
@@ -160,8 +164,12 @@ func (a *app) sheet(kind string, panel ui.Element) {
 		a.taskDetails(t)
 	case "remove":
 		ui.Text(a.msg("removePrompt", map[string]any{"name": t.Name})).Style(s.MaxLines(5))
+		if t.KeyRef != "" {
+			ui.Text(a.tr("retireKey")).Style(muted)
+		}
 		a.buttons(a.tr("remove"), func() { a.close(); a.report(a.core.Remove(id)) })
 	case "unlock":
+		remember := ui.NewSignal(t.Remember)
 		password := ui.NewSignal("")
 		ui.Text(t.Cloud + ":/" + t.Remote).Style(muted)
 		submit := func() {
@@ -169,9 +177,10 @@ func (a *app) sheet(kind string, panel ui.Element) {
 				return
 			}
 			a.close()
-			a.report(a.core.Start(id, password.Peek(), ""))
+			a.report(a.core.Unlock(id, password.Peek(), remember.Peek()))
 		}
 		ui.TextInput(password).Password(true).Placeholder(a.tr("passwordOriginal")).OnSubmit(submit).AutoFocus()
+		a.rememberField(remember)
 		if t.State == "error" {
 			ui.Text(a.message(t.Message)).Style(muted)
 		}
@@ -183,17 +192,24 @@ func (a *app) sheet(kind string, panel ui.Element) {
 	case "review":
 		a.review(t)
 	case "add":
-		a.add(c)
+		a.syncDialog(c, nil)
 	}
 }
 
 func (a *app) review(t syncer.Status) {
 	plan := a.core.Plan(t.ID)
+	start := func(digest string) { a.close(); a.report(a.core.Start(t.ID, "", digest)) }
+	a.reviewPlan(t, plan, func() { start(plan.Digest) }, func() { start("") }, a.close)
+}
+
+func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, recheck, cancel func()) {
 	encryption := a.tr("plainCloud")
 	if a.isCrypt(t.Cloud) {
 		encryption = a.tr("cryptRemote")
 	} else if t.Crypt == "full" {
 		encryption = a.tr("encryptedCloud")
+	} else if t.Crypt == "files" {
+		encryption = a.tr("files")
 	} else if t.Crypt == "content" {
 		encryption = a.tr("contentCloud")
 	}
@@ -239,11 +255,15 @@ func (a *app) review(t syncer.Status) {
 			})
 		}).RowHeight(32).Style(s.Height(listHeight))
 	}
-	if conflict {
-		a.buttons(a.tr("recheck"), func() { a.close(); a.report(a.core.Start(t.ID, "", "")) })
-		return
-	}
-	a.buttons(a.tr("confirm"), func() { a.close(); a.report(a.core.Start(t.ID, "", plan.Digest)) })
+	ui.Row().Style(row, s.Padding(8, 0, 0, 0)).Children(func() {
+		ui.Spacer()
+		ui.Button(a.tr("cancel")).OnClick(cancel)
+		if conflict {
+			ui.PrimaryButton(a.tr("recheck")).OnClick(recheck)
+		} else {
+			ui.PrimaryButton(a.tr("confirm")).OnClick(confirm)
+		}
+	})
 }
 
 func (a *app) showTestRoot() {
@@ -308,9 +328,15 @@ func (a *app) retryRow(message string, retry func()) {
 
 func (a *app) taskDetails(t syncer.Status) {
 	id := t.ID
-	name, freq := ui.NewSignal(t.Name), ui.NewSignal(t.Frequency)
 
-	field(a.tr("name"), func() { ui.TextInput(name).Style(grow) })
+	name := ui.NewSignal(t.Name)
+	field(a.tr("name"), func() {
+		if syncer.Mobile {
+			ui.TextInput(name).Style(grow)
+			return
+		}
+		ui.Text(t.Name).Style(grow, compact).Tooltip(t.Name)
+	})
 	field(a.tr("local"), func() {
 		ui.Text(t.Local).Style(grow, compact).Tooltip(t.Local)
 		ib("folder-open", a.tr("finder"), func() { mygo.Shell.ShowItemInFolder(t.Local) })
@@ -322,9 +348,17 @@ func (a *app) taskDetails(t syncer.Status) {
 			ui.Text(a.tr("cryptRemote"))
 			return
 		}
-		ui.Text(map[string]string{"": a.tr("off"), "full": a.tr("full"), "content": a.tr("content")}[t.Crypt])
+		ui.Text(map[string]string{"": a.tr("off"), "full": a.tr("full"), "files": a.tr("files"), "content": a.tr("content")}[t.Crypt])
 	})
-	a.frequencyField(freq)
+	field(a.tr("frequency"), func() {
+		if n := syncer.CustomMinutes(t.Frequency); n > 0 {
+			ui.Text(strings.TrimSuffix(t.Frequency, "m") + " " + a.tr("minutes"))
+		} else if t.Frequency == "自动" {
+			ui.Text(a.tr("autoInterval"))
+		} else {
+			ui.Text(a.message(t.Frequency))
+		}
+	})
 	if t.Message != "" {
 		color := s.Palette.TextMuted
 		if t.State == "error" || t.State == "review" {
@@ -339,7 +373,17 @@ func (a *app) taskDetails(t syncer.Status) {
 			ui.Button(a.tr("pause")).OnClick(func() { a.close(); a.report(a.core.Pause(id)) })
 		}
 
-		ui.Button(a.tr("save")).Disabled(func() bool { return freq.Get() == "" }).OnClick(func() { a.close(); a.report(a.core.Edit(id, name.Peek(), freq.Peek())) })
+		if syncer.Mobile {
+			ui.Button(a.tr("save")).OnClick(func() { a.close(); a.report(a.core.Edit(id, name.Peek(), t.Frequency)) })
+		} else {
+			ui.Button(a.tr("editSync")).OnClick(func() {
+				if a.configLocked.Peek() {
+					a.openCloud()
+					return
+				}
+				a.dialog.Set("edit:" + id)
+			})
+		}
 		action := "runNow"
 		switch {
 		case t.Locked:
@@ -351,11 +395,13 @@ func (a *app) taskDetails(t syncer.Status) {
 		case t.State == "review":
 			action = "review"
 		}
-		ui.PrimaryButton(a.tr(action)).Disabled(func() bool { return freq.Get() == "" }).OnClick(func() {
+		ui.PrimaryButton(a.tr(action)).OnClick(func() {
 			a.close()
-			if err := a.core.Edit(id, name.Peek(), freq.Peek()); err != nil {
-				a.report(err)
-				return
+			if syncer.Mobile && t.Name != name.Peek() {
+				if err := a.core.Edit(id, name.Peek(), t.Frequency); err != nil {
+					a.report(err)
+					return
+				}
 			}
 			if a.configLocked.Peek() {
 				a.openCloud()

@@ -16,7 +16,7 @@ var (
 	errPrivateRoot  = errors.New("该目录包含 Vela 或 rclone 配置，不能同步")
 	ErrConfigLocked = engine.ErrLocked
 	missing         = engine.ErrMissing
-	wrongPassword   = errors.New("密码错误或云端校验文件损坏")
+	wrongPassword   = engine.ErrDecrypt
 )
 
 func (s *Service) UnlockConfig(ctx context.Context, password string) ([]Cloud, error) {
@@ -87,6 +87,9 @@ func (s *Service) loadClouds(ctx context.Context, pass string) ([]Cloud, error) 
 	active := make(map[string]bool, len(clouds))
 	for _, c := range clouds {
 		active[c.Name] = true
+	}
+	if pass != "" {
+		s.restoreKeys(active)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

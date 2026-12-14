@@ -128,7 +128,9 @@ func (a *app) layout() {
 
 func (a *app) welcome() {
 	ui.Column().Style(s.Gap(12), s.Padding(30, 32), s.Radius(16), s.Overflow(s.Clip), s.Background(s.LightDark(s.Hex("#edf6ff"), s.Hex("#192e48")))).Children(func() {
-		ui.Image(lakes[ui.Current().Theme().Dark]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(s.Percent(75)), s.Height(s.Fill))
+		ui.Dynamic(func() {
+			ui.Image(lakes[ui.Current().Theme().Dark]).Fit(ui.FillBox).Style(s.Position(s.Absolute), s.Right(0), s.Top(0), s.Width(s.Percent(75)), s.Height(s.Fill))
+		})
 		ui.Text(a.tr("empty")).Style(s.FontSize(21), s.FontWeight(s.Bold))
 		ui.Dynamic(func() {
 			hint, label, click := a.tr("startHint"), a.tr("addButton"), a.openAdd
@@ -262,8 +264,7 @@ func (a *app) sidebar() {
 	})
 }
 
-func (a *app) banner(tasks []syncer.Status) {
-	var done, total int64
+func (a *app) summary(tasks []syncer.Status) (heading, detail, glyph string, done, total int64) {
 	active, paused, attention := 0, 0, 0
 	for _, v := range tasks {
 		switch {
@@ -277,7 +278,7 @@ func (a *app) banner(tasks []syncer.Status) {
 			paused++
 		}
 	}
-	heading, detail, glyph := a.tr("complete"), a.tr("allDone"), "circle-check"
+	heading, detail, glyph = a.tr("complete"), a.tr("allDone"), "circle-check"
 	switch {
 	case active > 0:
 		heading = a.msg("activeCount", map[string]any{"count": active})
@@ -295,6 +296,11 @@ func (a *app) banner(tasks []syncer.Status) {
 		detail = a.tr("resumeHint")
 		glyph = "pause"
 	}
+	return
+}
+
+func (a *app) banner(tasks []syncer.Status) {
+	heading, detail, glyph, done, total := a.summary(tasks)
 	ui.Row().Style(row, grow, s.Gap(18)).Children(func() {
 		ui.Box().Style(s.Width(84), s.Height(84), s.NoShrink(true), s.Radius(42), s.Align(s.Center), s.Justify(s.Center), s.BorderWidth(6), s.BorderColor(s.RGBA(65, 146, 249, .18))).Children(func() {
 			if total == 0 {
@@ -344,7 +350,7 @@ func (a *app) pair(t syncer.Status) {
 	link := func() { a.dialog.Set("detail:" + t.ID) }
 	ui.Row().Style(row, s.Height(74), s.NoShrink(true), s.Radius(9), s.Hover(s.Background(s.RGBA(105, 141, 190, .055)))).Children(func() {
 		ui.Row().Style(row, grow, s.Basis(0)).Role(ui.RoleButton).Focusable().Label(t.Name).OnClick(link).Children(func() {
-			a.folderIcon(t)
+			ui.Dynamic(func() { a.folderIcon(t) })
 			ui.Column().Style(grow, s.Gap(4)).Children(func() {
 				ui.Text(t.Name).Style(strong, compact).Tooltip(t.Name)
 				ui.Text(t.Local).Style(muted, compact).Tooltip(t.Local)
@@ -353,13 +359,15 @@ func (a *app) pair(t syncer.Status) {
 		})
 		ui.Text(map[string]string{"both": "⇄", "up": "→", "down": "←"}[t.Direction]).Style(s.FontSize(19), s.TextColor(s.Palette.TextMuted), s.Width(30), s.NoShrink(true)).Tooltip(a.method(t))
 		ui.Row().Style(row, grow, s.Basis(0)).OnClick(link).Children(func() {
-			typ := "cloud"
-			for _, d := range a.clouds.Get() {
-				if d.Name == t.Cloud {
-					typ = provider(d.Type)
+			ui.Dynamic(func() {
+				typ := "cloud"
+				for _, d := range a.clouds.Get() {
+					if d.Name == t.Cloud {
+						typ = provider(d.Type)
+					}
 				}
-			}
-			icon(typ, 20, blue)
+				icon(typ, 20, blue)
+			})
 			ui.Column().Style(grow, s.Gap(4)).Children(func() {
 				ui.Text(t.Cloud).Style(compact).Tooltip(t.Cloud)
 				ui.Text("/"+t.Remote).Style(muted, compact).Tooltip("/" + t.Remote)
