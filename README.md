@@ -49,7 +49,7 @@ New Google Drive connections default to **Limited access** (`drive.file`). Only 
 
 ## Choose where to start
 
-Press **⌘N** to add a sync and choose a folder on your Mac and a cloud folder. Two-way sync keeps the two folders the same. Its first run merges them, as `rclone bisync --resync` does. It copies files found on one side, skips identical ones and keeps both versions of a file that differs. It removes nothing.
+Press **⌘N** to add a sync and choose a folder on your Mac and a cloud folder. Two-way sync keeps the two folders the same. Its first run merges them, as `rclone bisync --resync` does. It copies files found on one side, skips identical ones and keeps both versions of a file that differs. It removes nothing. One folder can also sync to several clouds, such as Google Drive and S3, when each of those syncs is two-way or upload only.
 
 - **Files on your Mac.** Choose an empty or new cloud folder to encrypt it. Encrypt file contents only, include file names, or include both file and folder names.
 - **Files in the cloud.** Choose the original cloud folder and a local folder. If Vela encrypted it, enter the original folder password. If you imported a `crypt` remote, select it directly and leave additional encryption off.

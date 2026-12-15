@@ -11,12 +11,38 @@ import (
 	"vela/internal/engine"
 )
 
-func overlap(a, b string) bool {
+// folderKey is how a case-insensitive disk or cloud names a path.
+func folderKey(p string) string {
 	if !Mobile {
-		a, b = filepath.ToSlash(a), filepath.ToSlash(b)
+		p = filepath.ToSlash(p)
 	}
-	a, b = strings.ToLower(norm.NFC.String(a)), strings.ToLower(norm.NFC.String(b))
+	return strings.ToLower(norm.NFC.String(p))
+}
+
+func overlap(a, b string) bool {
+	a, b = folderKey(a), folderKey(b)
 	return a == b || strings.HasPrefix(a, b+"/") || strings.HasPrefix(b, a+"/")
+}
+
+// clash reports why two syncs can't coexist. Like separate rclone jobs,
+// one local folder may sync to several clouds as long as each sync only
+// sends from it: two syncs writing cloud files into one folder would
+// overwrite each other's. Nested folders and overlapping cloud folders of
+// one account never coexist.
+func clash(a, b Spec) error {
+	if strings.EqualFold(a.Cloud, b.Cloud) && overlap(a.Remote, b.Remote) {
+		return errOverlap
+	}
+	if !overlap(a.Local, b.Local) {
+		return nil
+	}
+	if folderKey(a.Local) != folderKey(b.Local) {
+		return errOverlap
+	}
+	if a.Direction == "down" || b.Direction == "down" {
+		return errSharedDownload
+	}
+	return nil
 }
 
 func validate(s Spec) error {
@@ -51,8 +77,11 @@ func (s *Service) checkRoots(spec Spec, id string) error {
 		}
 	}
 	for _, t := range s.tasks {
-		if id != t.ID && (overlap(t.Local, spec.Local) || strings.EqualFold(t.Cloud, spec.Cloud) && overlap(t.Remote, spec.Remote)) {
-			return errOverlap
+		if id == t.ID {
+			continue
+		}
+		if err := clash(t.Spec, spec); err != nil {
+			return err
 		}
 	}
 	return nil

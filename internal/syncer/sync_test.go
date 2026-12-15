@@ -517,8 +517,8 @@ func TestProtectedConfigAndSearch(t *testing.T) {
 	if _, err := s.Add(t.Context(), x, ""); err == nil {
 		t.Fatal("configuration target could be synced")
 	}
-	s.tasks["one"] = &Task{Status: Status{ID: "one", Spec: Spec{Cloud: "One"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}, "Shared/other.txt": {}}}}
-	s.tasks["two"] = &Task{Status: Status{ID: "two", Spec: Spec{Cloud: "Two"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}}}}
+	s.tasks["one"] = &Task{Status: Status{ID: "one", Spec: Spec{Local: "/one", Cloud: "One"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}, "Shared/other.txt": {}}}}
+	s.tasks["two"] = &Task{Status: Status{ID: "two", Spec: Spec{Local: "/two", Cloud: "Two"}}, Base: &Snapshot{Local: Tree{"Shared/report.txt": {}}}}
 	s.tasks["locked"] = &Task{Status: Status{ID: "locked", Locked: true}, Base: &Snapshot{Local: Tree{"report.txt": {}}}}
 	for range 5 {
 		matches := s.Search(t.Context(), " REPORT ", "")

@@ -14,11 +14,20 @@ type Match struct {
 func (s *Service) Search(ctx context.Context, q, cloud string) []Match {
 	// Published snapshots are immutable. Search without holding up status or transfers.
 	s.mu.Lock()
-	sources := make(map[string]Tree)
+	// Syncs that share a local folder list the same files, so each folder
+	// is searched once, through the sync with the lowest ID.
+	folders := map[string]*Task{}
 	for _, t := range s.tasks {
 		if !t.Locked && t.Base != nil && (cloud == "" || t.Cloud == cloud) {
-			sources[t.ID] = t.Base.Local
+			k := folderKey(t.Local)
+			if f := folders[k]; f == nil || t.ID < f.ID {
+				folders[k] = t
+			}
 		}
+	}
+	sources := make(map[string]Tree, len(folders))
+	for _, t := range folders {
+		sources[t.ID] = t.Base.Local
 	}
 	s.mu.Unlock()
 	query := strings.ToLower(strings.TrimSpace(q))
