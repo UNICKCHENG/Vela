@@ -13,7 +13,6 @@ type Cloud = engine.Cloud
 type client struct{ *engine.Accounts }
 
 var (
-	errPrivateRoot  = errors.New("该目录包含 Vela 或 rclone 配置，不能同步")
 	ErrConfigLocked = engine.ErrLocked
 	missing         = engine.ErrMissing
 	wrongPassword   = engine.ErrDecrypt
@@ -98,10 +97,10 @@ func (s *Service) loadClouds(ctx context.Context, pass string) ([]Cloud, error) 
 			continue
 		}
 		t.State = "pause"
-		t.Message = engine.ErrUnsupported.Error()
+		t.Message = engine.ErrUnsupported
 		delete(s.pending, t.ID)
 		if s.persist(t) != nil {
-			return nil, errors.New("无法写入同步记录")
+			return nil, errWriteState
 		}
 	}
 	return clouds, nil
@@ -109,7 +108,7 @@ func (s *Service) loadClouds(ctx context.Context, pass string) ([]Cloud, error) 
 
 func (s *Service) Folders(ctx context.Context, name, dir string) ([]string, error) {
 	if dir != "" && !validPath(dir) {
-		return nil, errors.New("目录无效")
+		return nil, errBadDir
 	}
 	v, e := s.c.Open(ctx, name)
 	if e != nil {
@@ -132,7 +131,7 @@ func (s *Service) Folders(ctx context.Context, name, dir string) ([]string, erro
 
 func (s *Service) Inspect(ctx context.Context, name, dir string) (string, error) {
 	if !validPath(dir) {
-		return "", errors.New("请选择子目录")
+		return "", errSubfolder
 	}
 	v, e := s.c.Open(ctx, name)
 	if e != nil {

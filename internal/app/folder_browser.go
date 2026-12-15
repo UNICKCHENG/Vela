@@ -6,12 +6,14 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vela/internal/l10n"
 )
 
 type directory struct {
 	location
 	Names []string
-	Error string
+	Error l10n.Message
 }
 
 func (a *app) folderBrowser(cloud, remote, folder *ui.Signal[string], browse *ui.Signal[bool]) {
@@ -20,7 +22,7 @@ func (a *app) folderBrowser(cloud, remote, folder *ui.Signal[string], browse *ui
 			rows, e := a.core.Folders(ctx, l.Cloud, l.Dir)
 			d := directory{location: l, Names: rows}
 			if e != nil {
-				d.Error = e.Error()
+				d.Error = l10n.Of(e)
 			}
 			return d, nil
 		})
@@ -31,7 +33,7 @@ func (a *app) folderBrowser(cloud, remote, folder *ui.Signal[string], browse *ui
 					ui.Text(a.tr("reading")).Style(muted)
 					return
 				}
-				if d.Error != "" {
+				if d.Error.Key != "" {
 					a.retryRow(d.Error, func() { ui.Refresh(dirs) })
 					return
 				}

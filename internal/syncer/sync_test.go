@@ -41,7 +41,7 @@ func fixture(t *testing.T) (*Service, Spec, string) {
 	}
 	s.c.Test = true
 	t.Cleanup(s.Close)
-	return s, Spec{Local: local, Cloud: "test", Remote: "remote", Direction: "both", Frequency: "手动"}, cloud + "/remote"
+	return s, Spec{Local: local, Cloud: "test", Remote: "remote", Direction: "both", Frequency: Manual}, cloud + "/remote"
 }
 
 func run(t *testing.T, s *Service, id, approval, want string) {
@@ -453,7 +453,7 @@ func TestScheduleAndStateLock(t *testing.T) {
 		second.Close()
 		t.Fatal("concurrent state writer")
 	}
-	if interval("自动") != 5*time.Minute || interval("手动") != 0 || interval("仅执行一次") != 0 {
+	if interval(Auto) != 5*time.Minute || interval(Manual) != 0 || interval(Once) != 0 {
 		t.Fatal("schedule")
 	}
 	s.Schedule()
@@ -467,7 +467,7 @@ func TestLocalWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	x := Spec{Cloud: "TestCloud", Remote: "Demo", Local: root + "/Local", Direction: "both", Frequency: "手动"}
+	x := Spec{Cloud: "TestCloud", Remote: "Demo", Local: root + "/Local", Direction: "both", Frequency: Manual}
 	outside := x
 	outside.Local, _ = filepath.EvalSymlinks(t.TempDir())
 	if _, err = s.Add(t.Context(), outside, ""); err == nil {

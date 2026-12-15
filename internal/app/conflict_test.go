@@ -26,7 +26,7 @@ func TestConflictCopiesFollowLanguage(t *testing.T) {
 	tt := ui.NewTester(a.view, 930, 620)
 	defer tt.Close()
 	local, cloud := filepath.Join(root, "Local"), filepath.Join(root, "Cloud", "Demo")
-	id, err := service.Add(t.Context(), syncer.Spec{Cloud: "TestCloud", Remote: "Demo", Local: local, Direction: "both", Frequency: "手动"}, "")
+	id, err := service.Add(t.Context(), syncer.Spec{Cloud: "TestCloud", Remote: "Demo", Local: local, Direction: "both", Frequency: syncer.Manual}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

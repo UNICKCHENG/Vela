@@ -112,9 +112,8 @@ func (a *app) layout() {
 					ui.PrimaryButton(a.tr("addButton")).Style(s.Height(32), s.MinWidth(100), s.NoShrink(true), s.Radius(8)).Label(a.tr("add")).OnClick(a.openAdd)
 				})
 			})
-			ui.Show(func() bool { return a.warning.Get() != "" && a.dialog.Get() != "configUnlock" }, func() {
-				warning := func() string { return a.message(a.warning.Get()) }
-				ui.Text(warning).Style(s.TextColor(orange), s.Padding(8), s.MaxLines(2)).Tooltip(warning)
+			ui.Show(func() bool { return a.warning.Get() != (banner{}) && a.dialog.Get() != "configUnlock" }, func() {
+				ui.Text(a.warningText).Style(s.TextColor(orange), s.Padding(8), s.MaxLines(2)).Tooltip(a.warningText)
 			})
 			ui.ScrollView().Style(grow, s.MinHeight(0)).Children(func() {
 				ui.Show(func() bool { return a.page.Get() == "history" }, func() {
@@ -362,9 +361,6 @@ func (a *app) safety(tasks []syncer.Status) {
 func (a *app) status(t syncer.Status) (string, string, s.Color) {
 	switch {
 	case t.State == "run":
-		if t.Message == "正在校验内容" {
-			return a.tr("verifying"), "pause", blue
-		}
 		return a.tr("running"), "pause", blue
 	case t.Locked:
 		return a.tr("locked"), "lock", orange
@@ -440,7 +436,7 @@ func (a *app) history() {
 		ui.Row().Style(row, s.Height(54)).Children(func() {
 			icon("history", 16, blue)
 			ui.Text(v.Name).Style(strong, compact, grow)
-			ui.Text(a.message(v.Message)).Style(compact, grow)
+			ui.Text(a.say(v.Message)).Style(compact, grow)
 			ui.Text(a.timestamp(time.Unix(v.At, 0))).Style(muted, s.NoShrink(true))
 		})
 		ui.Divider()

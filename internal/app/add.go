@@ -13,13 +13,15 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
 type location struct{ Cloud, Dir string }
 type inspection struct {
 	location
-	Mode, Error string
+	Mode  string
+	Error l10n.Message
 }
 
 func (a *app) rememberField(remember *ui.Signal[bool]) {
@@ -45,14 +47,14 @@ func (a *app) syncDialog(c *ui.Context, edit *syncer.Status) {
 		defaultCloud = strings.TrimPrefix(key, "cloud:")
 	}
 	local, cloud, remote := ui.NewSignal(""), ui.NewSignal(defaultCloud), ui.NewSignal("")
-	initialFreq := "自动"
+	initialFreq := syncer.Auto
 	if syncer.Mobile {
-		initialFreq = "手动"
+		initialFreq = syncer.Manual
 	}
 	if a.testRoot != "" {
 		local.Set(filepath.Join(a.testRoot, "Local"))
 		remote.Set("Demo")
-		initialFreq = "手动"
+		initialFreq = syncer.Manual
 	}
 	a.syncForm(c, names, local, cloud, remote, ui.NewSignal(initialFreq), nil)
 }
@@ -121,7 +123,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 		}
 		mode, e := a.core.Inspect(ctx, l.Cloud, l.Dir)
 		if e != nil {
-			r.Error = e.Error()
+			r.Error = l10n.Of(e)
 		} else {
 			r.Mode = mode
 		}
@@ -249,7 +251,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							ui.Text(a.tr("inspect")).Style(muted)
 							return
 						}
-						if r.Error != "" {
+						if r.Error.Key != "" {
 							a.retryRow(r.Error, func() { ui.Refresh(info) })
 							return
 						}
@@ -354,7 +356,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 					return false
 				}
 				r := info.Get()
-				return l != r.location || r.Error != "" || mismatch(direction.Get(), r.Mode) != ""
+				return l != r.location || r.Error.Key != "" || mismatch(direction.Get(), r.Mode) != ""
 			}).OnClick(func() {
 				if quickEdit() {
 					a.close()
@@ -440,7 +442,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 						}
 						if err != nil {
 							busy.Set(false)
-							errMsg.Set(a.message(err.Error()))
+							errMsg.Set(a.explain(err))
 							return
 						}
 						if rev != nil {

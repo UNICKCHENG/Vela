@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -26,12 +27,12 @@ func (a *app) phoneLanguages() {
 	}
 }
 
-func (a *app) phoneSetup(failure *ui.Signal[string], loaded *ui.Signal[bool], retry func()) {
+func (a *app) phoneSetup(failure *ui.Signal[l10n.Message], loaded *ui.Signal[bool], retry func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
 		ui.Column().Style(s.Padding(30, 24), s.Gap(12), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(row, s.Height(80)).Children(func() { icon("vela", 42, blue); ui.Text("Vela").Style(strong, s.FontSize(32)) })
-			ui.Show(func() bool { return failure.Get() != "" }, func() {
-				ui.Text(func() string { a.lang.Get(); return a.message(failure.Get()) }).Style(muted)
+			ui.Show(func() bool { return failure.Get().Key != "" }, func() {
+				ui.Text(func() string { a.lang.Get(); return a.say(failure.Get()) }).Style(muted)
 				ui.Button(a.label("retry")).OnClick(retry)
 			}, func() {
 				ui.Text(func() string {
@@ -66,7 +67,7 @@ func (a *app) phoneView() {
 							t := a.find(id)
 							ui.Text(t.Name).Style(title)
 							ui.Text(a.method(t) + " · " + t.Cloud + ":/" + t.Remote)
-							ui.Text(a.message(t.Message)).Style(muted)
+							ui.Text(a.say(t.Message)).Style(muted)
 							ui.Button(a.tr("removeSync")).Style(s.Height(44), danger).OnClick(func() { a.dialog.Set("remove:" + id) })
 							return
 						}
@@ -79,7 +80,7 @@ func (a *app) phoneView() {
 						ui.Spacer()
 						ui.Button(a.tr("settings")).Style(s.Height(42)).OnClick(func() { a.dialog.Set("settings") })
 					})
-					ui.Show(func() bool { return a.warning.Get() != "" }, func() { ui.Text(func() string { return a.message(a.warning.Get()) }).Style(s.TextColor(orange)) })
+					ui.Show(func() bool { return a.warning.Get() != (banner{}) }, func() { ui.Text(a.warningText).Style(s.TextColor(orange)) })
 					ui.Text(a.tr("mobileNote")).Style(muted)
 					ui.PrimaryButton(a.tr("addButton")).Style(s.Height(46), s.Radius(12)).OnClick(a.openAdd)
 					ui.For(a.tasks.Get, func(t syncer.Status) string { return t.ID }, func(t syncer.Status) {
@@ -98,7 +99,7 @@ func (a *app) phoneView() {
 								return
 							}
 							if t.State == "error" {
-								ui.Text(a.message(t.Message)).Style(muted)
+								ui.Text(a.say(t.Message)).Style(muted)
 							}
 							ui.Row().Style(row).Children(func() {
 								ui.Button(a.tr("details")).Style(s.Height(42), grow).OnClick(func() { a.dialog.Set("detail:" + t.ID) })

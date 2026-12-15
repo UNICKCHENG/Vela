@@ -1,7 +1,6 @@
 package syncer
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,14 +14,14 @@ func NewLocalTest() (*Service, string, error) {
 	}
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil || strings.ContainsAny(root, "\r\n") {
-		return nil, "", errors.New("无法创建本机测试目录")
+		return nil, "", errCreateTest
 	}
 	for _, name := range []string{"Local", "Cloud", "Restore"} {
 		if err = os.Mkdir(filepath.Join(root, name), 0700); err != nil {
 			return nil, "", err
 		}
 	}
-	if err = os.WriteFile(filepath.Join(root, "Local", "Hello.txt"), []byte("Vela 本机双向同步测试\n"), 0600); err != nil {
+	if err = os.WriteFile(filepath.Join(root, "Local", "Hello.txt"), []byte("Vela local two-way sync test\n"), 0600); err != nil {
 		return nil, "", err
 	}
 	config := filepath.Join(root, ".rclone.conf")

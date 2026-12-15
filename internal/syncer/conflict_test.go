@@ -80,7 +80,7 @@ func TestConflictKeepsBothVersions(t *testing.T) {
 		t.Fatal("a conflict replaced a file", got)
 	}
 	run(t, s, id, "", "ok")
-	if got := s.History()[0].Message; got != "已校验 0 项变更" {
+	if got := s.History()[0].Message; got != verifiedChanges.Count(0) {
 		t.Fatal("conflict did not settle", got)
 	}
 }
@@ -100,7 +100,7 @@ func TestModifiedWinsOverDeleted(t *testing.T) {
 		t.Fatal("restored a file deleted on both sides")
 	}
 	run(t, s, id, "", "ok")
-	if got := s.History()[0].Message; got != "已校验 0 项变更" {
+	if got := s.History()[0].Message; got != verifiedChanges.Count(0) {
 		t.Fatal("did not settle", got)
 	}
 }

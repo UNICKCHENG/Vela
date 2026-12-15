@@ -2,7 +2,6 @@ package syncer
 
 import (
 	"context"
-	"errors"
 	"strings"
 
 	"vela/internal/engine"
@@ -39,20 +38,20 @@ func (s *Service) PreviewEdit(ctx context.Context, id string, spec Spec, passwor
 	relink := remoteChanged || spec.Local != old.Local
 	if (remoteChanged && strings.EqualFold(old.Cloud, spec.Cloud) && overlap(old.Remote, spec.Remote)) ||
 		(old.Local != spec.Local && overlap(old.Local, spec.Local)) {
-		return nil, errors.New("目录与已有任务重叠")
+		return nil, errOverlap
 	}
 	if !remoteChanged && spec.Crypt != old.Crypt {
-		return nil, errors.New("如需更改加密方式，请选择新的空云端文件夹。原文件会保留。")
+		return nil, errChangeCrypt
 	}
 	if relink && s.interrupted(id) {
-		return nil, errors.New("上次任务未完成，请重新检查")
+		return nil, interrupted
 	}
 	local, err := s.prepare(ctx, spec, relink)
 	if err != nil {
 		return nil, err
 	}
 	if old.Local == spec.Local && local != r.next.LocalID {
-		return nil, errors.New("本地目录已替换或无法访问")
+		return nil, errReplaced
 	}
 	if remoteChanged {
 		r.next.Marker = marker{}

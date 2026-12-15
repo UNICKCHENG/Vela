@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,9 +11,13 @@ import (
 
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
+
+	"vela/internal/engine"
+	"vela/internal/l10n"
 )
 
 func TestCatalogCoverage(t *testing.T) {
+	var source map[string]string
 	for _, tag := range languages {
 		data, err := translations.ReadFile("locales/" + tag + ".json")
 		if err != nil {
@@ -22,21 +27,43 @@ func TestCatalogCoverage(t *testing.T) {
 		if err = json.Unmarshal(data, &entries); err != nil {
 			t.Fatal(err)
 		}
-		if len(entries) != len(messageKeys) {
-			t.Fatalf("%s: %d entries vs %d", tag, len(entries), len(messageKeys))
+		if source == nil {
+			source = entries
 		}
-		for _, key := range messageKeys {
+		if len(entries) != len(source) {
+			t.Fatalf("%s: %d entries vs %d", tag, len(entries), len(source))
+		}
+		for key := range source {
 			if _, lang, ok := catalog.Message(tag, key); !ok || lang != tag || entries[key] == "" {
 				t.Errorf("%s missing %s", tag, key)
 			}
 		}
 	}
+}
+
+// Every message the engine and syncer can report reads in each language,
+// with its count where it has one.
+func TestMessagesTranslated(t *testing.T) {
+	keys := l10n.Keys()
+	if !slices.Contains(keys, engine.ErrMissing.Key) || !slices.Contains(keys, "verifiedChanges") {
+		t.Fatal("messages not registered", keys)
+	}
+	for _, key := range keys {
+		for _, tag := range languages {
+			if _, lang, ok := catalog.Message(tag, key); !ok || lang != tag {
+				t.Errorf("%s has no %s", tag, key)
+			}
+		}
+	}
 	a := newApp(nil)
 	a.chooseLanguage("en")
-	for msg, want := range map[string]string{"已校验 1 项变更": "Verified 1 change", "已校验 2 项变更": "Verified 2 changes", "每 15 分钟": "Every 15 minutes", "user/path": "user/path"} {
-		if got := a.message(msg); got != want {
-			t.Errorf("%s got %q, want %q", msg, got, want)
+	for n, want := range map[int]string{0: "Verified 0 changes", 1: "Verified 1 change", 2: "Verified 2 changes"} {
+		if got := a.say(l10n.Message{Key: "verifiedChanges", N: n}); got != want {
+			t.Errorf("%d: %q, want %q", n, got, want)
 		}
+	}
+	if got := a.explain(errors.New("open /Users/me/x: no space left on device")); got != a.say(l10n.Failed) {
+		t.Errorf("an unknown error read as %q", got)
 	}
 }
 
@@ -81,15 +108,15 @@ func TestLanguageSettings(t *testing.T) {
 func TestSetupPanel(t *testing.T) {
 	a := newApp(nil)
 	a.chooseLanguage("en")
-	failure := ui.NewSignal("")
+	failure := ui.NewSignal(l10n.Message{})
 	loaded := ui.NewSignal(false)
-	tt := ui.NewTester(func() { a.setupPanel(failure, loaded, func() { failure.Set("") }) }, 930, 620)
+	tt := ui.NewTester(func() { a.setupPanel(failure, loaded, func() { failure.Set(l10n.Message{}) }) }, 930, 620)
 	defer tt.Close()
 	if !tt.HasExactText("Preparing sync folders") || tt.HasText(a.tr("selectLanguage")) {
 		t.Fatal(tt.Texts())
 	}
 	capture(t, "first-run", tt.Image)
-	failure.Set("同步记录损坏，已停止启动")
+	failure.Set(l10n.Message{Key: "corruptState"})
 	tt.Advance(time.Millisecond)
 	if !tt.HasText("sync records") {
 		t.Fatal(tt.Texts())
@@ -155,11 +182,11 @@ func TestLocalizedOverview(t *testing.T) {
 			for i := range a.tasks.Peek() {
 				a.tasks.Peek()[i].Updated = at.Unix()
 			}
-			if a.message("云端目录不存在") != a.tr("missingRemote") || a.message("my/目录") != "my/目录" {
-				t.Fatal("translation of stored messages or literal paths")
+			if a.explain(engine.ErrMissing) != a.tr("missingRemote") {
+				t.Fatal("translation of engine errors")
 			}
-			if !strings.Contains(a.message("已校验 12345 项变更"), "12,345") || a.size(1500000) != "1.5 MB" {
-				t.Fatal("number formatting", a.message("已校验 12345 项变更"), a.size(1500000))
+			if changes := a.say(l10n.Message{Key: "verifiedChanges", N: 12345}); !strings.Contains(changes, "12,345") || a.size(1500000) != "1.5 MB" {
+				t.Fatal("number formatting", changes, a.size(1500000))
 			}
 			tt := ui.NewTester(a.view, 930, 620)
 			defer tt.Close()

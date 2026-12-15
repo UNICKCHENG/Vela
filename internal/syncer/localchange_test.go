@@ -69,7 +69,7 @@ func TestUpgradedBaselineHasNoChanges(t *testing.T) {
 	write(t, file, string(b))
 	fresh := restartWithKeys(t, s, &testKeys{}, id)
 	run(t, fresh, id, "", "ok")
-	if got := fresh.History()[0].Message; got != "已校验 0 项变更" {
+	if got := fresh.History()[0].Message; got != verifiedChanges.Count(0) {
 		t.Fatal("upgrade re-transferred unchanged files", got)
 	}
 	if _, err := os.Stat(filepath.Dir(r) + "/.vela-history"); !os.IsNotExist(err) {

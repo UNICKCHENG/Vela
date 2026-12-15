@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -228,10 +229,10 @@ func TestCompactRender(t *testing.T) {
 		tasks[0].Local = "/Users/example/Library/CloudStorage/Very-long-test-folder-name-including-subfolders/OneDrive/工作文档"
 		tasks[0].Remote = "Projects/2026/秋季新品/设计源文件/最终版/请以这一版为准"
 		tasks[0].Name = "秋季新品项目组设计文件和所有原始照片及归档文件夹"
-		tasks[0].Frequency = "每 15 分钟"
+		tasks[0].Frequency = "15m"
 		tasks[0].Crypt = "full"
 		tasks[0].State = "ok"
-		tasks[0].Message = "上次任务尚未完成，文件夹在同步过程中发生变化，请核对变更清单后重试。"
+		tasks[0].Message = l10n.Message{Key: "changed"}
 		tasks[1].State = "run"
 		tasks[1].Done = 99
 		tasks[1].Total = 100
@@ -247,9 +248,9 @@ func TestCompactRender(t *testing.T) {
 			a.testRoot = ""
 			a.dialog.Set("add")
 		case "welcome", "error":
-			failure := ui.NewSignal("")
+			failure := ui.NewSignal(l10n.Message{})
 			if kind == "error" {
-				failure.Set("同步记录损坏，已停止启动")
+				failure.Set(l10n.Message{Key: "corruptState"})
 			}
 			view = func() { a.setupPanel(failure, ui.NewSignal(false), func() {}) }
 		}
@@ -318,7 +319,7 @@ func TestFilterAndLiveDetails(t *testing.T) {
 	}
 	done := data[0]
 	done.State = "ok"
-	done.Message = "校验完成"
+	done.Message = l10n.Message{Key: "verified"}
 	a.tasks.Set([]syncer.Status{done})
 	tt.Advance(300 * time.Millisecond)
 	if !tt.HasExactText("编辑同步") || !tt.HasExactText("校验完成") {
@@ -331,8 +332,8 @@ func TestCompactLocalizedDialogs(t *testing.T) {
 		a := preview()
 		a.chooseLanguage(lang)
 		tasks := a.tasks.Peek()
-		tasks[1].Frequency = "每 15 分钟"
-		tasks[1].Message = "校验完成"
+		tasks[1].Frequency = "15m"
+		tasks[1].Message = l10n.Message{Key: "verified"}
 		a.dialog.Set("detail:" + tasks[1].ID)
 		tt := ui.NewTester(a.view, 930, 620)
 		if lang == "ja" || lang == "en" {
@@ -366,18 +367,18 @@ func TestDetailsFollowLiveState(t *testing.T) {
 	if !tt.HasExactText(a.tr("runNow")) || tt.HasExactText(a.tr("done")) {
 		t.Fatal("idle details", tt.Texts())
 	}
-	set := func(state, message string) {
+	set := func(state string, message l10n.Message) {
 		next := slices.Clone(a.tasks.Peek())
 		next[1].State, next[1].Message = state, message
 		a.tasks.Set(next)
 		tt.Advance(350 * time.Millisecond)
 	}
-	set("run", "正在校验内容")
-	if tt.HasExactText(a.tr("runNow")) || !tt.HasExactText(a.tr("done")) || !tt.HasExactText(a.tr("verifyContent")) {
+	set("run", l10n.Message{Key: "transferring"})
+	if tt.HasExactText(a.tr("runNow")) || !tt.HasExactText(a.tr("done")) || !tt.HasExactText(a.tr("transferring")) {
 		t.Fatal("running details", tt.Texts())
 	}
 	capture(t, "detail-live", tt.Image)
-	set("ok", "校验完成")
+	set("ok", l10n.Message{Key: "verified"})
 	if !tt.HasExactText(a.tr("runNow")) || tt.HasExactText(a.tr("done")) {
 		t.Fatal("finished details", tt.Texts())
 	}

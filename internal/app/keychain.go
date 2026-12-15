@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -89,7 +90,7 @@ func (a *app) keepVaultPassword(password string, remember bool) bool {
 func (a *app) rememberVault(wanted, saved bool) {
 	a.remembered.Set(saved)
 	if wanted && !saved {
-		a.warning.Set(a.tr("keychainFailed"))
+		a.warning.Set(banner{msg: l10n.Message{Key: "keychainFailed"}})
 	}
 }
 
@@ -141,7 +142,7 @@ func (a *app) rememberVaultForm() {
 				switch {
 				case err != nil:
 					password.Set("")
-					notice.Set(a.message(err.Error()))
+					notice.Set(a.explain(err))
 				case !saved:
 					notice.Set(a.tr("keychainFailed"))
 				default:

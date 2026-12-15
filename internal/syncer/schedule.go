@@ -1,13 +1,19 @@
 package syncer
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 	"time"
 )
 
-// Custom schedules use a locale-independent minute duration, e.g. "17m".
+// A schedule is Auto, Manual, Once or a whole number of minutes, as "17m".
+const (
+	Auto   = "auto" // every 5 minutes
+	Manual = "manual"
+	Once   = "once" // pauses after one successful run
+)
+
+// CustomMinutes returns the minutes of a schedule such as "17m", or 0.
 func CustomMinutes(f string) int {
 	value, ok := strings.CutSuffix(f, "m")
 	if !ok {
@@ -20,24 +26,11 @@ func CustomMinutes(f string) int {
 	return n
 }
 
-var invalidMinutes = errors.New("请输入大于 0 的整数分钟数。")
-
-func validFrequency(f string) bool {
-	switch f {
-	case "手动", "仅执行一次":
-		return true
-	}
-	return interval(f) > 0
-}
+func validFrequency(f string) bool { return f == Manual || f == Once || interval(f) > 0 }
 
 func interval(f string) time.Duration {
-	switch f {
-	case "自动":
+	if f == Auto {
 		return 5 * time.Minute
-	case "每 15 分钟":
-		return 15 * time.Minute
-	case "每小时":
-		return time.Hour
 	}
 	return time.Duration(CustomMinutes(f)) * time.Minute
 }

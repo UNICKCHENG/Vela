@@ -119,7 +119,7 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal("list", buckets, err)
 	}
 	const pass = "test folder only"
-	x := Spec{Name: "Lab", Local: local, Cloud: "Lab", Remote: "vela-bucket/Photos", Direction: "both", Crypt: "full", Frequency: "手动"}
+	x := Spec{Name: "Lab", Local: local, Cloud: "Lab", Remote: "vela-bucket/Photos", Direction: "both", Crypt: "full", Frequency: Manual}
 	bucket := x
 	bucket.Remote = "vela-bucket"
 	if ep, err := s.c.open(ctx, bucket, pass, marker{}); err == nil {
@@ -186,7 +186,7 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal("reverse sync failed")
 	}
 	// Without encryption the names are the object keys themselves.
-	plain := Spec{Name: "Plain", Local: filepath.Join(root, "plain"), Cloud: "Lab", Remote: "vela-bucket/Plain", Direction: "both", Frequency: "手动"}
+	plain := Spec{Name: "Plain", Local: filepath.Join(root, "plain"), Cloud: "Lab", Remote: "vela-bucket/Plain", Direction: "both", Frequency: Manual}
 	if err := os.Mkdir(plain.Local, 0700); err != nil {
 		t.Fatal(err)
 	}

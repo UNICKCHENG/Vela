@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +52,7 @@ func (a *Accounts) SetPassword(current, next string) error {
 		return ErrUnsupported
 	}
 	if len([]rune(next)) < 12 || strings.TrimSpace(next) == "" {
-		return errors.New("新密码至少需要 12 个字符")
+		return ErrShortPassword
 	}
 	var data []byte
 	if current == "" {

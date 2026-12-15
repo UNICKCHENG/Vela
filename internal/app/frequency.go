@@ -12,16 +12,32 @@ import (
 
 const custom = "custom"
 
-var frequencies = []string{"自动", "每 15 分钟", "每小时", custom, "手动", "仅执行一次"}
+// The schedules the field offers, in order, and their labels. A custom
+// schedule of 15 or 60 minutes is the same as the preset.
+var (
+	frequencies     = []string{syncer.Auto, "15m", "60m", custom, syncer.Manual, syncer.Once}
+	frequencyLabels = map[string]string{syncer.Auto: "autoInterval", "15m": "quarterHour", "60m": "hourly", custom: "customInterval", syncer.Manual: "manual", syncer.Once: "once"}
+)
+
+// schedule names a saved schedule in the app's language.
+func (a *app) schedule(f string) string {
+	if key, ok := frequencyLabels[f]; ok {
+		return a.tr(key)
+	}
+	if n := syncer.CustomMinutes(f); n > 0 {
+		return strconv.Itoa(n) + " " + a.tr("minutes")
+	}
+	return ""
+}
 
 func (a *app) frequencyField(freq *ui.Signal[string]) {
 	choice := ui.NewSignal(freq.Peek())
 	minutes := ui.NewSignal("")
-	if n := syncer.CustomMinutes(freq.Peek()); n != 0 {
+	if _, preset := frequencyLabels[freq.Peek()]; !preset {
 		choice.Set(custom)
-		minutes.Set(strconv.Itoa(n))
-	} else if freq.Peek() == "" {
-		choice.Set(custom)
+		if n := syncer.CustomMinutes(freq.Peek()); n != 0 {
+			minutes.Set(strconv.Itoa(n))
+		}
 	}
 	ui.Watch(func() string {
 		if choice.Get() != custom {
@@ -39,15 +55,7 @@ func (a *app) frequencyField(freq *ui.Signal[string]) {
 		return v
 	}, func(v, _ string) { freq.Set(v) })
 	field(a.tr("frequency"), func() {
-		ui.SelectNamed(choice, frequencies, func(v string) string {
-			switch v {
-			case "自动":
-				return a.tr("autoInterval")
-			case custom:
-				return a.tr("customInterval")
-			}
-			return a.message(v)
-		}).Style(grow, s.Basis(0))
+		ui.SelectNamed(choice, frequencies, func(v string) string { return a.tr(frequencyLabels[v]) }).Style(grow, s.Basis(0))
 		ui.Show(func() bool { return choice.Get() == custom }, func() {
 			ui.TextInput(minutes).Placeholder("5").AutoFocus().Label(a.tr("minutes")).Style(s.Width(74), s.NoShrink(true))
 			ui.Text(a.tr("minutes")).Style(muted, s.NoShrink(true))

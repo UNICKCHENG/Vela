@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -10,15 +9,17 @@ import (
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configmap"
 	"github.com/rclone/rclone/lib/oauthutil"
+
+	"vela/internal/l10n"
 )
 
 var (
-	ErrLogin    = errors.New("授权未完成，请重试或导入已有连接。")
-	ErrEndpoint = errors.New("请填写有效的 HTTPS 服务地址。")
-	ErrS3       = errors.New("请填写连接名称、区域和访问密钥。")
+	ErrLogin    = l10n.New("loginFailed", "authorization did not finish")
+	ErrEndpoint = l10n.New("badEndpoint", "enter a valid HTTPS endpoint")
+	ErrS3       = l10n.New("needS3", "enter a connection name, region and access key")
 	// rclone's shared Google client "will stop working during 2026", so a new
 	// Drive connection always brings its own OAuth client.
-	ErrClient = errors.New("请同时填写 Client ID 和 Client Secret。")
+	ErrClient = l10n.New("clientPair", "enter both the client ID and client secret")
 	// rclone uses a single localhost callback port and one active OAuth flow.
 	loginMu sync.Mutex
 )

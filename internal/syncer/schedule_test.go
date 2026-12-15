@@ -104,7 +104,7 @@ func TestLinkExistingEncryptedFolder(t *testing.T) {
 	}
 	write(t, x.Local+"/doc.txt", "new version")
 	run(t, s, id, "", "ok")
-	if s.History()[0].Message != "已校验 1 项变更" {
+	if s.History()[0].Message != verifiedChanges.Count(1) {
 		t.Fatal("missing upload", s.History()[0])
 	}
 }

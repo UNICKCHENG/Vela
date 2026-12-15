@@ -2,7 +2,6 @@ package syncer
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -54,7 +53,7 @@ func prepareLocal(ctx context.Context, ref string) (string, error) {
 	if runtime.GOOS == "ios" {
 		root := diskRoot(ref)
 		if root == "" || os.MkdirAll(root, 0700) != nil {
-			return "", errors.New("本地目录不可用")
+			return "", errLocalUnavailable
 		}
 	}
 	return localID(ctx, ref)

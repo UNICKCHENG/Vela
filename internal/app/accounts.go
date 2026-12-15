@@ -76,7 +76,7 @@ func (a *app) passwordForm(create bool, done func()) {
 			return
 		}
 		if err := a.core.SetConfigPassword(current.Peek(), next.Peek()); err != nil {
-			notice.Set(a.message(err.Error()))
+			notice.Set(a.explain(err))
 			return
 		}
 		// A new vault asks; a changed password replaces the copy only if one is kept.
@@ -123,7 +123,7 @@ func (a *app) passwordForm(create bool, done func()) {
 
 func (a *app) saveAccounts(c *ui.Context, entries engine.Profiles, source string, notice *ui.Signal[string]) {
 	if err := a.core.AddAccounts(entries, source); err != nil {
-		notice.Set(a.message(err.Error()))
+		notice.Set(a.explain(err))
 		return
 	}
 	a.dialog.Set("")
@@ -193,7 +193,7 @@ func (a *app) importAccounts(c *ui.Context) {
 					return
 				}
 				if e != nil {
-					notice.Set(a.message(e.Error()))
+					notice.Set(a.explain(e))
 					return
 				}
 				if len(profiles) == 0 {
@@ -242,7 +242,7 @@ func (a *app) exportConfig() {
 			notice.Set("")
 			data, err := a.core.ExportConfig(include.Peek())
 			if err != nil {
-				notice.Set(a.message(err.Error()))
+				notice.Set(a.explain(err))
 				return
 			}
 			file, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Parent: a.win, Title: a.tr("exportTitle"), DefaultPath: "Vela-rclone.conf", CreateDirectories: true})
@@ -254,7 +254,7 @@ func (a *app) exportConfig() {
 				return
 			}
 			if err = a.core.SaveExport(file, data); err != nil {
-				notice.Set(a.message(err.Error()))
+				notice.Set(a.explain(err))
 				return
 			}
 			a.close()

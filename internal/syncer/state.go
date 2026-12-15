@@ -6,19 +6,20 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 )
 
 type Status struct {
 	KeyRef string `json:",omitempty"`
 	Spec
-	ID, State, Message   string
+	ID, State            string
+	Message              l10n.Message
 	Done, Total, Updated int64
 	Locked               bool
 	Skipped              *Skips `json:",omitempty"`
@@ -30,8 +31,9 @@ type Status struct {
 type Skips struct{ Paths []string }
 
 type Event struct {
-	At            int64
-	Name, Message string
+	At      int64
+	Name    string
+	Message l10n.Message
 }
 
 type Task struct {
@@ -81,7 +83,7 @@ func New(config, home string) (*Service, error) {
 	}
 	info, err := os.Lstat(home)
 	if err != nil || !info.IsDir() || !privateDir(home, info) {
-		return nil, errors.New("任务目录必须为当前用户私有")
+		return nil, errPrivateState
 	}
 	f, err := os.OpenFile(filepath.Join(home, "lock"), os.O_RDWR|os.O_CREATE, 0600)
 	if err != nil {
@@ -89,13 +91,13 @@ func New(config, home string) (*Service, error) {
 	}
 	if lockState(f) != nil {
 		f.Close()
-		return nil, errors.New("Vela 已在运行")
+		return nil, errRunning
 	}
 	s.lock = f
 	if data, err := os.ReadFile(filepath.Join(home, "sources")); !os.IsNotExist(err) {
 		if err != nil || json.Unmarshal(data, &s.sources) != nil {
 			f.Close()
-			return nil, errors.New("同步记录损坏，已停止启动")
+			return nil, errCorrupt
 		}
 	}
 	files, err := os.ReadDir(home)
@@ -110,18 +112,22 @@ func New(config, home string) (*Service, error) {
 		var t Task
 		b, err := os.ReadFile(filepath.Join(home, item.Name()))
 		// ue-perf-lint:ignore Each private task file contains one independent state record read at startup.
-		if err != nil || json.Unmarshal(b, &t) != nil || t.ID+".json" != item.Name() || len(t.ID) != 32 || validate(t.Spec) != nil {
+		if err == nil {
+			err = json.Unmarshal(b, &t)
+		}
+		t.upgrade()
+		if err != nil || t.ID+".json" != item.Name() || len(t.ID) != 32 || validate(t.Spec) != nil {
 			f.Close()
-			return nil, errors.New("同步记录损坏，已停止启动")
+			return nil, errCorrupt
 		}
 		if s.checkRoots(t.Spec, "") != nil {
 			f.Close()
-			return nil, errors.New("已保存的同步目录重叠")
+			return nil, errSavedOverlap
 		}
 		t.Base.dropStamps()
 		if s.interrupted(t.ID) || t.State == "run" || t.State == "review" {
 			t.State = "pause"
-			t.Message = "上次任务未完成，请重新检查"
+			t.Message = interrupted
 		}
 		t.Locked = t.Crypt != ""
 		s.tasks[t.ID] = &t

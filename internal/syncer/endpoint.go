@@ -57,7 +57,7 @@ func readMarker(ctx context.Context, root engine.Volume) (marker, error) {
 	var m marker
 	b, e := root.Read(ctx, markerName, 1024)
 	if e != nil || json.Unmarshal(b, &m) != nil || !m.valid() {
-		return marker{}, errors.New("无法读取云端恢复信息")
+		return marker{}, errReadMarker
 	}
 	return m, nil
 }
@@ -70,7 +70,7 @@ func inspect(ctx context.Context, root engine.Volume) (marker, bool, error) {
 	for _, r := range rows {
 		if r.Path == markerName {
 			if r.IsDir || r.Skip || r.Size > 1024 {
-				return marker{}, false, errors.New("云端标识异常")
+				return marker{}, false, errBadMarker
 			}
 			m, err := readMarker(ctx, root)
 			return m, false, err
@@ -113,24 +113,24 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			}
 			for _, r := range rows {
 				if path.Base(r.Path) == markerName {
-					return ep, errors.New("上层目录已由 Vela 管理，请直接选择上层目录")
+					return ep, errManagedParent
 				}
 			}
 		}
 	} else if expected != m {
-		return ep, errors.New("云端目录标识已变化，已停止")
+		return ep, errCloudChanged
 	}
 	if m.ID != "" {
 		if s.Crypt != m.Mode {
-			return ep, errors.New("云端加密设置不匹配，请重新选择目录")
+			return ep, errCryptMismatch
 		}
 	} else {
 		if s.Crypt != "" {
 			if !empty {
-				return ep, errors.New("已有文件的目录不能直接启用加密")
+				return ep, errNotEmpty
 			}
 			if s.Direction == "down" || s.FromCloud {
-				return ep, errors.New("未找到加密目录恢复信息")
+				return ep, errNoRecovery
 			}
 		}
 		ep.create = s.Direction != "down"
@@ -145,7 +145,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 		ep.backup = ep.backup.Sub(digest(s.Remote)[:16])
 	} else {
 		if secret == "" || strings.ContainsAny(secret, "\r\n\x00") {
-			return ep, errors.New("请输入有效的加密密码")
+			return ep, errPassword
 		}
 		encrypted, e := ep.root.Encrypt(secret, s.Crypt)
 		if e != nil {
@@ -169,7 +169,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			}
 		case rootLayout:
 			if ep.create && ep.root.IsBucketRoot() {
-				return ep, errors.New("请选择存储桶内的子目录，以便在同一存储桶保存加密历史")
+				return ep, errBucketHistory
 			}
 			ep.data = encrypted.WithRootMarker(markerName)
 			if !ep.create {

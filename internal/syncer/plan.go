@@ -3,7 +3,6 @@ package syncer
 import (
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"path"
 	"slices"
@@ -79,10 +78,10 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 	var p Plan
 	l, r := now.Local, now.Remote
 	if old == nil && s.Direction == "both" && len(l) > 0 && len(r) > 0 {
-		return p, errors.New("首次双向同步需要一端为空，请选择空目录以避免覆盖")
+		return p, errFirstEmpty
 	}
 	if s.Direction == "up" && len(l) == 0 && len(r) > 0 || s.Direction == "down" && len(r) == 0 && len(l) > 0 {
-		return p, errors.New("源目录为空，已停止以保护目标文件")
+		return p, errEmptySource
 	}
 	p.Skipped = now.Skipped
 	removed := map[string]int{}
@@ -143,7 +142,7 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 				op = "removeRemote"
 			}
 		default:
-			return p, errors.New("无效的同步方向")
+			return p, errDirection
 		}
 		if op == "" {
 			continue

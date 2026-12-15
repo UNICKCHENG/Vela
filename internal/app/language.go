@@ -2,17 +2,16 @@ package app
 
 import (
 	"embed"
-	"encoding/json"
-	"fmt"
 	"io/fs"
 	"math"
 	"runtime"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
+
+	"vela/internal/l10n"
 )
 
 var languages = []string{"zh-Hans", "zh-Hant", "ja", "ko", "en"}
@@ -22,7 +21,6 @@ var languageNames = []string{"简体中文", "繁體中文", "日本語", "한�
 var translations embed.FS
 
 var catalog *i18n.Catalog
-var messageKeys = make(map[string]string)
 
 func init() {
 	files, err := fs.Sub(translations, "locales")
@@ -32,19 +30,6 @@ func init() {
 	catalog, err = i18n.NewCatalog(files, languages[0])
 	if err != nil {
 		panic(err)
-	}
-	// The sync engine also stores its status messages and schedules in existing profiles.
-	// Translate those strings at the display boundary, never user paths or task names.
-	raw, err := fs.ReadFile(files, languages[0]+".json")
-	if err != nil {
-		panic(err)
-	}
-	var source map[string]string
-	if err = json.Unmarshal(raw, &source); err != nil {
-		panic(err)
-	}
-	for key, msg := range source {
-		messageKeys[msg] = key
 	}
 }
 
@@ -94,21 +79,10 @@ func (a *app) percent(fraction float64) string {
 	return i18n.FormatNumber(a.formatLocale(), math.Floor(math.Nextafter(fraction*100, 101))/100, i18n.NumberOptions{Percent: true})
 }
 
-func (a *app) message(raw string) string {
-	// Existing task histories and the engine use 目录 in their source messages.
-	if key, ok := messageKeys[strings.ReplaceAll(raw, "目录", "文件夹")]; ok {
-		return a.tr(key)
-	}
-	if raw == "permission denied" {
-		return a.tr("permissionDenied")
-	}
-	if raw == "context deadline exceeded" {
-		return a.tr("timeout")
-	}
-	var n int
-	const verified = "已校验 %d 项变更"
-	if _, err := fmt.Sscanf(raw, verified, &n); err == nil && fmt.Sprintf(verified, n) == raw {
-		return a.msg("verifiedChanges", map[string]any{"count": n})
-	}
-	return raw
+// say returns what the engine or syncer reported, in the app's language.
+func (a *app) say(m l10n.Message) string {
+	return a.msg(m.Key, map[string]any{"count": m.N})
 }
+
+// explain returns why an action failed, in the app's language.
+func (a *app) explain(err error) string { return a.say(l10n.Of(err)) }

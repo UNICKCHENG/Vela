@@ -21,7 +21,7 @@ type Operation struct {
 
 func (s *Service) journal(id string, ops ...Operation) error {
 	if s.saveState(id+".pending", ops) != nil {
-		return errors.New("无法写入同步记录")
+		return errWriteState
 	}
 	return nil
 }
@@ -109,7 +109,7 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 		}
 		localIs := func(want *File) error {
 			if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
-				return errors.New("本地目录已替换或无法访问")
+				return errReplaced
 			}
 			if e := checkParents(root, p); e != nil {
 				return e
@@ -194,7 +194,7 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			if ep.marker.ID != "" {
 				m, e := readMarker(ctx, ep.root)
 				if e != nil || m != ep.marker {
-					return errors.New("云端目录标识已变化，已停止")
+					return errCloudChanged
 				}
 			}
 			if e := check(); e != nil {

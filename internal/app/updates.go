@@ -13,6 +13,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vela/internal/l10n"
 	"vela/internal/update"
 )
 
@@ -55,7 +56,7 @@ func (a *app) scheduleUpdates(c *ui.Context) {
 			first = false
 			delay = min(checkInterval, max(5*time.Second, time.Until(last.Add(checkInterval))))
 		} else if err := preferences.Set("automaticChecks", enabled); err != nil {
-			a.warning.Set(a.tr("updateSaveFailed"))
+			a.warning.Set(banner{msg: l10n.Message{Key: "updateSaveFailed"}})
 		}
 		if !enabled {
 			return

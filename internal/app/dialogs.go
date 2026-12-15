@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -164,7 +165,7 @@ func (a *app) sheet(kind string, panel ui.Element) {
 			ui.Dynamic(func() {
 				a.tasks.Get()
 				current := a.find(id)
-				ui.Text(a.message(current.Message)).Style(muted)
+				ui.Text(a.say(current.Message)).Style(muted)
 				fraction := -1.0
 				if current.Total > 0 {
 					fraction = float64(current.Done) / float64(current.Total)
@@ -197,7 +198,7 @@ func (a *app) sheet(kind string, panel ui.Element) {
 		ui.TextInput(password).Password(true).Placeholder(a.tr("passwordOriginal")).OnSubmit(submit).AutoFocus()
 		a.rememberField(remember)
 		if t.State == "error" {
-			ui.Text(a.message(t.Message)).Style(muted)
+			ui.Text(a.say(t.Message)).Style(muted)
 		}
 		ui.Row().Style(row).Children(func() {
 			ui.Spacer()
@@ -271,7 +272,7 @@ func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, cancel func
 func (a *app) showTestRoot() {
 	if a.testRoot != "" {
 		if mygo.Shell.OpenPath(a.testRoot) != nil {
-			a.warning.Set(a.testRoot)
+			a.warning.Set(banner{path: a.testRoot})
 		}
 	}
 }
@@ -306,25 +307,25 @@ func (a *app) configUnlock() {
 		if a.loading.Peek() || password.Peek() == "" {
 			return
 		}
-		a.warning.Set("")
+		a.warning.Set(banner{})
 		a.loadConfig(c, password.Peek(), remember.Peek())
 		password.Set("")
 	}
 	ui.TextInput(password).Password(true).Placeholder(a.tr("configPass")).OnSubmit(submit).AutoFocus()
 	a.vaultKeychainField(remember)
-	ui.Show(func() bool { return a.warning.Get() != "" }, func() {
-		ui.Text(func() string { return a.message(a.warning.Get()) }).Style(s.TextColor(orange))
+	ui.Show(func() bool { return a.warning.Get() != (banner{}) }, func() {
+		ui.Text(a.warningText).Style(s.TextColor(orange))
 	})
 	ui.Row().Style(row).Children(func() {
 		ui.Spacer()
-		ui.Button(a.tr("cancel")).OnClick(func() { a.pendingAdd = false; a.warning.Set(""); a.close() })
+		ui.Button(a.tr("cancel")).OnClick(func() { a.pendingAdd = false; a.warning.Set(banner{}); a.close() })
 		ui.PrimaryButton(a.tr("unlock")).Disabled(func() bool { return a.loading.Get() || password.Get() == "" }).OnClick(submit)
 	})
 }
 
-func (a *app) retryRow(message string, retry func()) {
+func (a *app) retryRow(m l10n.Message, retry func()) {
 	ui.Row().Style(row).Children(func() {
-		ui.Text(a.message(message)).Style(grow, s.FontSize(12), s.TextColor(orange))
+		ui.Text(a.say(m)).Style(grow, s.FontSize(12), s.TextColor(orange))
 		ui.Button(a.tr("retry")).OnClick(retry)
 	})
 }
@@ -334,8 +335,9 @@ func (a *app) retryRow(message string, retry func()) {
 // buttons.
 type detailKey struct {
 	syncer.Spec
-	State, Message string
-	Locked         bool
+	State   string
+	Message l10n.Message
+	Locked  bool
 }
 
 func keyOf(t syncer.Status) detailKey {
@@ -369,21 +371,13 @@ func (a *app) taskDetails(t syncer.Status) {
 		}
 		ui.Text(map[string]string{"": a.tr("off"), "full": a.tr("full"), "files": a.tr("files"), "content": a.tr("content")}[t.Crypt])
 	})
-	field(a.tr("frequency"), func() {
-		if n := syncer.CustomMinutes(t.Frequency); n > 0 {
-			ui.Text(strings.TrimSuffix(t.Frequency, "m") + " " + a.tr("minutes"))
-		} else if t.Frequency == "自动" {
-			ui.Text(a.tr("autoInterval"))
-		} else {
-			ui.Text(a.message(t.Frequency))
-		}
-	})
-	if t.Message != "" {
+	field(a.tr("frequency"), func() { ui.Text(a.schedule(t.Frequency)) })
+	if t.Message.Key != "" {
 		color := s.Palette.TextMuted
 		if t.State == "error" || t.State == "review" {
 			color = orange
 		}
-		ui.Text(a.message(t.Message)).Style(s.FontSize(13), s.TextColor(color))
+		ui.Text(a.say(t.Message)).Style(s.FontSize(13), s.TextColor(color))
 	}
 	if t.Skipped != nil {
 		skipped := t.Skipped.Paths

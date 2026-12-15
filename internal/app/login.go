@@ -93,7 +93,7 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 				if s3 {
 					profiles, err := engine.S3Profile(n, region.Peek(), k, sec, endpoint.Peek(), o.kind == "other")
 					if err != nil {
-						form.notice.Set(a.message(err.Error()))
+						form.notice.Set(a.explain(err))
 						return
 					}
 					a.saveAccounts(c, profiles, "", form.notice)
@@ -169,7 +169,7 @@ func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name string
 			form.busy.Set(false)
 			form.drives.Set(nil)
 			if err != nil {
-				form.notice.Set(a.message(err.Error()))
+				form.notice.Set(a.explain(err))
 				return
 			}
 			a.saveAccounts(c, entries, "", form.notice)

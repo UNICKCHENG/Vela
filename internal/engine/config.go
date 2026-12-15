@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"io"
 	"maps"
 	"net/url"
@@ -20,13 +19,16 @@ import (
 	"github.com/unknwon/goconfig"
 	"golang.org/x/crypto/nacl/secretbox"
 	"golang.org/x/text/unicode/norm"
+
+	"vela/internal/l10n"
 )
 
 var (
-	ErrLocked      = errors.New("无法解锁，请检查密码。")
-	ErrConfig      = errors.New("无法读取连接，请检查配置文件。")
-	ErrUnsupported = errors.New("请先配置支持的 rclone 云存储")
-	ErrDuplicate   = errors.New("已有同名连接，请使用其他名称。")
+	ErrLocked        = l10n.New("configWrong", "cannot unlock; check the password")
+	ErrConfig        = l10n.New("readConfig", "cannot read connections; check the config file")
+	ErrUnsupported   = l10n.New("configureFirst", "configure a supported rclone remote first")
+	ErrDuplicate     = l10n.New("duplicateAccount", "a connection with this name exists")
+	ErrShortPassword = l10n.New("passwordLength", "a new password needs at least 12 characters")
 )
 
 func ValidName(name string) bool { return fspath.CheckConfigName(name) == nil }

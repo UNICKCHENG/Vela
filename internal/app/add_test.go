@@ -14,7 +14,7 @@ import (
 
 func TestCustomScheduleField(t *testing.T) {
 	a := preview()
-	freq := ui.NewSignal("手动")
+	freq := ui.NewSignal(syncer.Manual)
 	tt := ui.NewTester(func() { a.frequencyField(freq) }, 500, 320)
 	defer tt.Close()
 	for _, label := range []string{"手动", "自定义"} {
@@ -40,8 +40,19 @@ func TestCustomScheduleField(t *testing.T) {
 		}
 		tt.Advance(250 * time.Millisecond)
 	}
-	if freq.Peek() != "每小时" {
+	if freq.Peek() != "60m" {
 		t.Fatal(freq.Peek())
+	}
+}
+
+// The details name a saved schedule as the field offers it.
+func TestScheduleNames(t *testing.T) {
+	a := newApp(nil)
+	a.chooseLanguage("en")
+	for code, want := range map[string]string{syncer.Auto: "Automatic (every 5 minutes)", "15m": "Every 15 minutes", "60m": "Hourly", "17m": "17 min", syncer.Manual: "Manual", syncer.Once: "Once"} {
+		if got := a.schedule(code); got != want {
+			t.Errorf("%s: %q, want %q", code, got, want)
+		}
 	}
 }
 

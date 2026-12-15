@@ -33,7 +33,7 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	}
 	include, err := engine.Exclusions(t.Exclude)
 	if err != nil {
-		return n, errors.New("排除规则无效")
+		return n, errExcludes
 	}
 	skip, err := unlisted(ctx, diskRoot(t.Local), include)
 	if err != nil {
@@ -94,7 +94,7 @@ func unlisted(ctx context.Context, root string, include func(string) bool) (skip
 		return nil, ctx.Err()
 	}
 	if err != nil {
-		return nil, errors.New("本地目录已替换或无法访问")
+		return nil, errReplaced
 	}
 	return skip, nil
 }

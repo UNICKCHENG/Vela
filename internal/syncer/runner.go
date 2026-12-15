@@ -3,17 +3,14 @@ package syncer
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 )
-
-var review = errors.New("需要核对变更")
-var busy = errors.New("任务正在执行或不存在")
 
 func (s *Service) Start(id, secret, approval string) error {
 	s.mu.Lock()
@@ -35,7 +32,7 @@ func (s *Service) startLocked(id, secret, approval string) error {
 		s.secrets[id] = secret
 	}
 	if t.Crypt != "" && s.secrets[id] == "" {
-		return errors.New("请先解锁加密目录")
+		return errUnlockFirst
 	}
 	if p := s.pending[id]; approval != "" && p.Digest != approval {
 		return review
@@ -45,14 +42,14 @@ func (s *Service) startLocked(id, secret, approval string) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel[id] = cancel
 	t.State = "run"
-	t.Message = "正在检查目录"
+	t.Message = checking
 	t.Done = 0
 	t.Total = 0
 	if err := s.persist(t); err != nil {
 		cancel()
 		delete(s.cancel, id)
 		t.State = "error"
-		return errors.New("无法写入同步记录")
+		return errWriteState
 	}
 	s.jobs.Add(1)
 	go s.worker(ctx, *t, s.secrets[id], approval)
@@ -84,14 +81,14 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	delete(s.cancel, t.ID)
 	t.Attempted = time.Now().Unix()
 	t.State = "ok"
-	t.Message = "校验完成"
+	t.Message = verified
 	t.Done = t.Total
 	if err != nil {
 		t.State = "error"
-		t.Message = err.Error()
+		t.Message = l10n.Of(err)
 		if errors.Is(err, context.Canceled) {
 			t.State = "pause"
-			t.Message = "已暂停"
+			t.Message = paused
 		}
 		if errors.Is(err, review) {
 			t.State = "review"
@@ -105,9 +102,9 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	} else {
 		t.Updated = time.Now().Unix()
 		if keyFailed {
-			t.Message = "同步已完成，但未能将密码保存到钥匙串。"
+			t.Message = keyNotSaved
 		}
-		if t.Frequency == "仅执行一次" {
+		if t.Frequency == Once {
 			t.State = "pause"
 		}
 	}
@@ -126,13 +123,13 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	if t.State != "review" {
 		msg := t.Message
 		if err == nil && !keyFailed {
-			msg = fmt.Sprintf("已校验 %d 项变更", len(p.Changes))
+			msg = verifiedChanges.Count(len(p.Changes))
 		}
 		t.History = append([]Event{{time.Now().Unix(), t.Name, msg}}, t.History[:min(len(t.History), 29)]...)
 	}
 	if e := s.persist(&t); e != nil {
 		t.State = "error"
-		t.Message = "同步记录保存失败，请检查磁盘"
+		t.Message = saveFailed
 		t.Base = s.tasks[t.ID].Base
 		if oldRef != t.KeyRef {
 			s.dropKeyLocked(t.KeyRef)
@@ -172,7 +169,7 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 		// A previously download-only folder can have a baseline without
 		// a marker. open has already rejected missing or replaced known markers.
 		if t.Base != nil && (t.Marker.ID != "" || t.Crypt != "") {
-			return p, errors.New("目录标识丢失，已停止")
+			return p, errLostID
 		}
 		if err = s.journal(t.ID, Operation{Run: run, Phase: "initialize", Action: "marker", Path: markerName}); err != nil {
 			return p, err
@@ -188,11 +185,11 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	current.Marker = t.Marker
 	current.Total = t.Total
 	current.Locked = false
-	current.Message = "正在传输并校验"
+	current.Message = transferring
 	err = s.persist(current)
 	s.mu.Unlock()
 	if err != nil {
-		return p, errors.New("无法保存目录标识")
+		return p, errSaveID
 	}
 	s.changed()
 	if len(p.Changes) == 0 {
@@ -215,7 +212,7 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	// Each transfer was checked against the backend's size and stored hash
 	// as it ran. Only the planned paths may have changed since the plan.
 	if !consistent(now, after, p) {
-		return p, errors.New("传输期间目录有变动，未更新基线，请重新检查")
+		return p, errChanged
 	}
 	if ctx.Err() != nil {
 		return p, ctx.Err()
@@ -260,7 +257,7 @@ func consistent(before, after Snapshot, p Plan) bool {
 
 func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p Plan, now Snapshot, err error) {
 	if t.Crypt != "" && ep.create && len([]rune(secret)) < 12 {
-		return Plan{}, now, errors.New("新密码至少需要 12 个字符")
+		return Plan{}, now, engine.ErrShortPassword
 	}
 	t.Locked = false
 	now, err = ep.snapshot(ctx, *t)
@@ -268,10 +265,10 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 		return Plan{}, now, err
 	}
 	if t.Crypt != "" && ep.create && len(now.Local) == 0 {
-		return Plan{}, now, errors.New("加密新目录需要至少一个本地文件")
+		return Plan{}, now, errEncryptEmpty
 	}
 	if t.FromCloud && t.Base == nil && t.Marker.ID == "" && len(now.Remote) == 0 {
-		return Plan{}, now, errors.New("未找到云端文件，请选择已有数据的文件夹。")
+		return Plan{}, now, errNoCloudFiles
 	}
 	base := t.Base
 	// A persisted marker means this task already passed the initial empty-side check.
@@ -294,7 +291,7 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 				continue
 			}
 			if verify(ctx, ep.local, ep.data, []string{x.Path}) != nil {
-				return Plan{}, now, errors.New("移动端暂不覆盖文件，请先处理同名文件。")
+				return Plan{}, now, errMobileReplace
 			}
 			p.Total -= x.Size
 		}

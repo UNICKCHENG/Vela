@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/engine"
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -19,7 +20,7 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 	c := ui.Current()
 	ready, loaded := ui.NewSignal(false), ui.NewSignal(false)
 	createVault := ui.NewSignal(false)
-	failure := ui.NewSignal("")
+	failure := ui.NewSignal(l10n.Message{})
 	ui.Watch(loaded.Get, func(ok, _ bool) {
 		if ok && ctx.Err() == nil {
 			a.loading.Set(true)
@@ -27,7 +28,7 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 		}
 	})
 	launch := func() {
-		failure.Set("")
+		failure.Set(l10n.Message{})
 		a.jobs.Add(1)
 		go func() {
 			defer a.jobs.Done()
@@ -49,7 +50,7 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 			}
 			if err != nil {
 				if ctx.Err() == nil {
-					c.Post(func() { failure.Set(err.Error()) })
+					c.Post(func() { failure.Set(l10n.Of(err)) })
 				}
 				return
 			}
@@ -106,17 +107,17 @@ func (a *app) setupFrame(content func()) {
 	})
 }
 
-func (a *app) setupPanel(failure *ui.Signal[string], loaded *ui.Signal[bool], retry func()) {
+func (a *app) setupPanel(failure *ui.Signal[l10n.Message], loaded *ui.Signal[bool], retry func()) {
 	a.setupFrame(func() {
 		ui.Column().Style(s.Height(84), s.Gap(10)).Children(func() {
 			ui.DynamicOn(a.lang.Get, func(_ string) {
-				ui.Show(func() bool { return failure.Get() != "" }, func() {
+				ui.Show(func() bool { return failure.Get().Key != "" }, func() {
 					ui.Row().Style(row).Children(func() {
 						icon("circle-alert", 18, orange)
 						ui.Text(a.tr("setupFailed")).Style(strong, grow)
 						ui.Button(a.tr("retry")).OnClick(retry)
 					})
-					ui.Text(func() string { return a.message(failure.Get()) }).Style(muted, s.MaxLines(3))
+					ui.Text(func() string { return a.say(failure.Get()) }).Style(muted, s.MaxLines(3))
 				}, func() {
 					ui.Show(loaded, func() {
 						ui.Row().Style(row, s.Height(22)).Children(func() {

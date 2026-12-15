@@ -1,19 +1,12 @@
 package syncer
 
 import (
-	"errors"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 
 	"vela/internal/engine"
-)
-
-var (
-	ErrExportLocked = errors.New("请先解锁所有加密文件夹并完成首次同步。")
-	ErrExportPath   = errors.New("请在同步文件夹外选择新的文件名。")
-	ErrExportWrite  = errors.New("无法导出配置，请检查权限和可用空间。")
 )
 
 // Take a snapshot before showing the save dialog. A locked or unverified

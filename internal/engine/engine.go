@@ -25,19 +25,21 @@ import (
 	"github.com/rclone/rclone/fs/filter"
 	"github.com/rclone/rclone/fs/hash"
 	"github.com/rclone/rclone/lib/encoder"
+
+	"vela/internal/l10n"
 )
 
 var Version = fs.VersionTag
 
 var (
-	ErrDecrypt = errors.New("密码错误或云端校验文件损坏")
-	ErrMissing = errors.New("云端目录不存在")
-	ErrIO      = errors.New("rclone 操作失败，请检查连接、访问权限和可用空间")
-	ErrChanged = errors.New("本地文件已变化，请重新检查")
-	ErrUnsafe  = errors.New("目录有重名或不支持的文件，无法安全同步")
+	ErrDecrypt = l10n.New("wrongPassword", "wrong password or damaged cloud check file")
+	ErrMissing = l10n.New("missingRemote", "cloud folder not found")
+	ErrIO      = l10n.Failed
+	ErrChanged = l10n.New("localChanged", "local file changed; check again")
+	ErrUnsafe  = l10n.New("unsafeFolder", "folder has duplicate names or unsupported files")
 	// ErrVerify means one file's content failed a check. Only the marker
 	// check, reported as ErrDecrypt, says the password is wrong.
-	ErrVerify = errors.New("内容校验未通过，已保留上次同步记录")
+	ErrVerify = l10n.New("verifyFailed", "content check failed; kept the last sync record")
 )
 
 func init() {

@@ -149,7 +149,7 @@ func TestUnavailableAccountPausesBeforeScheduling(t *testing.T) {
 	if _, err := s.Clouds(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if st := s.Statuses()[0]; st.State != "pause" || st.Message != engine.ErrUnsupported.Error() {
+	if st := s.Statuses()[0]; st.State != "pause" || st.Message != engine.ErrUnsupported {
 		t.Fatal(st)
 	}
 	if !s.runDue(time.Now().Add(time.Hour)).IsZero() {

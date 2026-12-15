@@ -21,6 +21,8 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/desktop"
+	"vela/internal/engine"
+	"vela/internal/l10n"
 	"vela/internal/syncer"
 )
 
@@ -98,20 +100,21 @@ type app struct {
 	configLocked          *ui.Signal[bool]
 	// keychain holds the master password where the system offers one, and remembered
 	// tells whether it holds the current password.
-	keychain              syncer.FolderKeys
-	remembered            *ui.Signal[bool]
-	testRoot              string
-	win                   *mygo.Window
-	core                  *syncer.Service
-	page, dialog, warning *ui.Signal[string]
-	tasks                 *ui.Signal[[]syncer.Status]
-	clouds                *ui.Signal[[]syncer.Cloud]
-	filter                *ui.Signal[int]
-	collapsed             *ui.Signal[bool]
+	keychain     syncer.FolderKeys
+	remembered   *ui.Signal[bool]
+	testRoot     string
+	win          *mygo.Window
+	core         *syncer.Service
+	page, dialog *ui.Signal[string]
+	warning      *ui.Signal[banner]
+	tasks        *ui.Signal[[]syncer.Status]
+	clouds       *ui.Signal[[]syncer.Cloud]
+	filter       *ui.Signal[int]
+	collapsed    *ui.Signal[bool]
 }
 
 func newApp(engine *syncer.Service) *app {
-	return &app{updates: newUpdates(), lifetime: context.Background(), configLocked: ui.NewSignal(false), remembered: ui.NewSignal(false), lang: ui.NewSignal(languages[0]), core: engine, loading: ui.NewSignal(engine != nil), page: ui.NewSignal("home"), dialog: ui.NewSignal(""), warning: ui.NewSignal(""), filter: ui.NewSignal(0), collapsed: ui.NewSignal(false),
+	return &app{updates: newUpdates(), lifetime: context.Background(), configLocked: ui.NewSignal(false), remembered: ui.NewSignal(false), lang: ui.NewSignal(languages[0]), core: engine, loading: ui.NewSignal(engine != nil), page: ui.NewSignal("home"), dialog: ui.NewSignal(""), warning: ui.NewSignal(banner{}), filter: ui.NewSignal(0), collapsed: ui.NewSignal(false),
 		tasks: ui.NewSignalFunc([]syncer.Status{}, slices.Equal[[]syncer.Status]), clouds: ui.NewSignalFunc([]syncer.Cloud{}, slices.Equal[[]syncer.Cloud])}
 }
 
@@ -167,7 +170,7 @@ func (a *app) loadConfig(c *ui.Context, password string, remember bool) {
 			if errors.Is(err, syncer.ErrConfigLocked) {
 				a.configLocked.Set(true)
 				if password != "" {
-					a.warning.Set(syncer.ErrConfigLocked.Error())
+					a.warning.Set(banner{msg: syncer.ErrConfigLocked})
 				}
 				if a.dialog.Peek() == "" && password == "" {
 					a.dialog.Set("configUnlock")
@@ -177,10 +180,10 @@ func (a *app) loadConfig(c *ui.Context, password string, remember bool) {
 			requested := a.pendingAdd
 			a.pendingAdd = false
 			if err != nil {
-				a.warning.Set("无法读取连接，请检查配置文件。")
+				a.warning.Set(banner{msg: engine.ErrConfig})
 				return
 			}
-			a.warning.Set("")
+			a.warning.Set(banner{})
 			a.configLocked.Set(false)
 			if known {
 				a.rememberVault(remember || saved, saved)
@@ -201,12 +204,24 @@ func (a *app) loadConfig(c *ui.Context, password string, remember bool) {
 	}()
 }
 
-func (a *app) report(err error) {
-	if err != nil {
-		a.warning.Set(err.Error())
-	} else {
-		a.warning.Set("")
+// banner is the warning above the folders until the next action
+// succeeds: a message, translated as it is shown, or a path.
+type banner struct {
+	msg  l10n.Message
+	path string
+}
+
+func (a *app) warningText() string {
+	w := a.warning.Get()
+	if w.path != "" {
+		return w.path
 	}
+	return a.say(w.msg)
+}
+
+// report shows why an action failed, or clears the warning when it did not.
+func (a *app) report(err error) {
+	a.warning.Set(banner{msg: l10n.Of(err)})
 	a.refresh()
 }
 
