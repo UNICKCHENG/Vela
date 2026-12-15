@@ -7,7 +7,7 @@
 
 <p align="center"><strong>English</strong> · <a href="docs/README.zh-Hans.md">简体中文</a> · <a href="docs/README.zh-Hant.md">繁體中文</a> · <a href="docs/README.ja.md">日本語</a> · <a href="docs/README.ko.md">한국어</a></p>
 
-![Vela on macOS showing a two-way sync in progress, two completed transfers and 18 weeks of activity](docs/images/vela-en.png)
+![Vela on macOS showing a two-way sync in progress and two completed transfers](docs/images/vela-en.png)
 
 Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/) built in. Connect Google Drive, OneDrive, Dropbox, Amazon S3 or an S3-compatible service. Each folder has its own direction, schedule and encryption settings.
 
@@ -65,7 +65,7 @@ Review the paths and proposed changes before you start. When the same file chang
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index.
 - Vela connects through the proxy in your Mac’s network settings. To connect directly or use another proxy, open **Settings → Proxy** and enter an address such as `127.0.0.1:7890` or `socks5://127.0.0.1:1080`. A password in the address is kept in Keychain. A change applies from the next connection. A sync in progress keeps its connection.
-- To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. On the exported `crypt` remote, open the root for new folders or `data/` for older ones. [Recover files with or without Vela](docs/recovery.md).
+- To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. Your files are at the root of the exported `crypt` remote. [Recover files with or without Vela](docs/recovery.md).
 
 ## Platform support
 

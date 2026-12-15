@@ -7,7 +7,7 @@
 
 <p align="center"><a href="../README.md">English</a> · <strong>简体中文</strong> · <a href="README.zh-Hant.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a></p>
 
-![Vela 同步概览，显示各文件夹的同步方向、传输进度和近 18 周的同步活动](images/vela-zh-Hans.png)
+![Vela 同步概览，显示各文件夹的同步方向和传输进度](images/vela-zh-Hans.png)
 
 Vela 采用 [MyGo](https://mygo.run/zh/docs/native-modules) 原生界面，内置 [rclone](https://rclone.org/)。你可以把工作文档设为双向同步，让照片只上传到网盘，再为每个文件夹单独设置同步频率和加密方式。
 
@@ -67,7 +67,7 @@ Google Drive 新连接默认使用「有限访问」（`drive.file`），只能�
 - Vela 打开并解锁后，默认每 5 分钟检查一次。每个文件夹都能单独设置间隔，最短 1 分钟，也可以手动同步或仅执行一次。
 - 按 **⌘K** 搜索上次成功同步时建立的本地文件索引。
 - Vela 默认使用 Mac 网络设置中的代理。若要直连或改用其他代理，请打开「设置 → 代理」，填写 `127.0.0.1:7890` 或 `socks5://127.0.0.1:1080` 这样的地址。地址中的密码保存在钥匙串中。更改从下一次连接开始生效，正在进行的同步不受影响。
-- 想换回 rclone，可以在「设置」→「rclone」→「导出配置…」中保存加密配置。要包含 Vela 文件夹密钥，先完成首次同步并解锁所有加密文件夹，再勾选对应选项。请把配置保存在同步范围之外。用 rclone 打开导出的 `crypt` 连接，新建的加密文件夹直接从根目录读取，旧版仍从 `data/` 读取。详见[换机与数据恢复](recovery.zh-Hans.md)。
+- 想换回 rclone，可以在「设置」→「rclone」→「导出配置…」中保存加密配置。要包含 Vela 文件夹密钥，先完成首次同步并解锁所有加密文件夹，再勾选对应选项。请把配置保存在同步范围之外。文件位于导出的 `crypt` 连接根目录。详见[换机与数据恢复](recovery.zh-Hans.md)。
 
 ## 平台与开发
 
