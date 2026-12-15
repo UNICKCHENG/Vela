@@ -57,7 +57,6 @@ type Task struct {
 }
 
 type Service struct {
-	keys       FolderKeys
 	sources    []string
 	testRoot   string
 	mu         sync.Mutex

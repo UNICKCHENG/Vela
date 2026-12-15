@@ -16,11 +16,19 @@ import (
 )
 
 // The master password can stay in the Keychain so that scheduled syncs resume
-// after a restart without a prompt. Folder passwords use their own service.
+// after a restart without a prompt. It also unlocks the remembered folder
+// passwords, which the account vault keeps.
 const (
 	vaultService = "local.vela.sync.vault"
 	vaultKey     = "master"
 )
+
+// secretStore is the system credential store, or memoryKeychain.
+type secretStore interface {
+	Get(string) ([]byte, error)
+	Set(string, []byte) error
+	Delete(string) error
+}
 
 // memoryKeychain keeps secrets for one run: the throwaway setup profile and tests.
 type memoryKeychain struct {

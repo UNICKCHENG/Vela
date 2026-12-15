@@ -20,10 +20,11 @@ func (a *Accounts) Export(folders []CryptFolder) ([]byte, error) {
 	if a.pass == "" {
 		return nil, ErrLocked
 	}
-	profiles, err := a.read()
+	v, err := a.read()
 	if err != nil {
 		return nil, err
 	}
+	profiles := v.profiles
 	if len(profiles) == 0 {
 		return nil, ErrConfig
 	}

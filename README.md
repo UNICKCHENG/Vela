@@ -61,7 +61,7 @@ When the same file changes on both sides, two-way sync keeps both versions. It r
 
 ## Day to day
 
-- Closing the window keeps sync running. Click the menu bar icon to check progress or open a folder’s sync details. Click outside to dismiss the panel. Press **⌘Q** to quit Vela. Vela remembers the master password in macOS Keychain by default, so scheduled syncs resume after a restart without asking. Turn this off in **Settings** to enter it at each launch. You can opt to save folder passwords in macOS Keychain so those folders unlock with your connections.
+- Closing the window keeps sync running. Click the menu bar icon to check progress or open a folder’s sync details. Click outside to dismiss the panel. Press **⌘Q** to quit Vela. Vela remembers the master password in macOS Keychain by default, so scheduled syncs resume after a restart without asking. Turn this off in **Settings** to enter it at each launch. You can opt to remember folder passwords. Vela keeps them in the account store encrypted with your master password, so those folders unlock with your connections. If you lose the master password, you also lose the remembered folder passwords.
 - Open **Sync Details → Edit Sync** to change folders, direction, schedule or exclusions. Mac system files and Office temporary files, such as `.DS_Store` and `~$` lock files, are never synced. To change encryption, select a new empty cloud folder. Review the plan before syncing. The previous folder stays intact.
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index.

@@ -8,16 +8,8 @@ import (
 	"time"
 )
 
-type testKeys struct {
-	values map[string]string
-	reads  int
-}
-
-func (k *testKeys) Get(ref string) ([]byte, error)     { k.reads++; return []byte(k.values[ref]), nil }
-func (k *testKeys) Set(ref string, value []byte) error { k.values[ref] = string(value); return nil }
-func (k *testKeys) Delete(ref string) error            { delete(k.values, ref); return nil }
-
-func restartWithKeys(t *testing.T, s *Service, keys *testKeys, id string) *Service {
+// restart opens the same account vault and task in a new session.
+func restart(t *testing.T, s *Service, id string) *Service {
 	t.Helper()
 	dir, err := os.MkdirTemp(filepath.Dir(s.home), "new-session-")
 	if err != nil {
@@ -30,17 +22,15 @@ func restartWithKeys(t *testing.T, s *Service, keys *testKeys, id string) *Servi
 	}
 	t.Cleanup(fresh.Close)
 	fresh.c.Test = true
-	fresh.UseFolderKeys(keys)
 	return fresh
 }
 
 func TestFolderKeySession(t *testing.T) {
 	s, x, id := portableFixture(t, "files")
-	keys := &testKeys{values: map[string]string{}}
 	if s.Statuses()[0].KeyRef != "" {
 		t.Fatal("remember must be opt-in")
 	}
-	fresh := restartWithKeys(t, s, keys, id)
+	fresh := restart(t, s, id)
 	if _, err := fresh.loadClouds(t.Context(), fixturePass); err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +38,7 @@ func TestFolderKeySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	fresh.jobs.Wait()
-	if !fresh.Statuses()[0].Locked || len(keys.values) != 0 {
+	if v := fresh.Statuses()[0]; !v.Locked || v.KeyRef != "" {
 		t.Fatal("remembered invalid password")
 	}
 	const pass = "temporary folder password"
@@ -60,14 +50,19 @@ func TestFolderKeySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := fresh.Statuses()[0]
-	if state.Locked || state.KeyRef == "" || keys.values[state.KeyRef] != pass || strings.Contains(read(t, fresh.home+"/"+id+".json"), pass) {
-		t.Fatal("invalid credential storage", state)
+	if key, err := fresh.c.FolderKey(state.KeyRef); err != nil || key != pass || state.Locked || state.KeyRef == "" {
+		t.Fatal("invalid credential storage", state, err)
 	}
-	next := restartWithKeys(t, fresh, keys, id)
-	if _, err := next.loadClouds(t.Context(), "wrong master"); err == nil || keys.reads != 0 || !next.Statuses()[0].Locked {
+	for _, file := range []string{fresh.home + "/" + id + ".json", s.c.File} {
+		if strings.Contains(read(t, file), pass) {
+			t.Fatal("folder password stored in the clear in", file)
+		}
+	}
+	next := restart(t, fresh, id)
+	if _, err := next.loadClouds(t.Context(), "wrong master"); err == nil || !next.Statuses()[0].Locked {
 		t.Fatal("tried to unlock before authentication")
 	}
-	if _, err := next.loadClouds(t.Context(), fixturePass); err != nil || keys.reads != 1 || next.Statuses()[0].Locked {
+	if _, err := next.loadClouds(t.Context(), fixturePass); err != nil || next.Statuses()[0].Locked {
 		t.Fatal("did not restore", err)
 	}
 	if err := os.Mkdir(x.Local+"/Album", 0700); err != nil {
@@ -83,7 +78,7 @@ func TestFolderKeySession(t *testing.T) {
 	if err = next.Pause(id); err != nil {
 		t.Fatal(err)
 	}
-	paused := restartWithKeys(t, next, keys, id)
+	paused := restart(t, next, id)
 	if _, err = paused.loadClouds(t.Context(), fixturePass); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +91,7 @@ func TestFolderKeySession(t *testing.T) {
 		t.Fatal(err)
 	}
 	paused.jobs.Wait()
-	if len(keys.values) != 0 {
-		t.Fatal("retained key after removal")
+	if key, err := paused.c.FolderKey(state.KeyRef); err != nil || key != "" {
+		t.Fatal("retained key after removal", err)
 	}
 }

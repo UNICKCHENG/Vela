@@ -100,7 +100,7 @@ type app struct {
 	configLocked          *ui.Signal[bool]
 	// keychain holds the master password where the system offers one, and remembered
 	// tells whether it holds the current password.
-	keychain     syncer.FolderKeys
+	keychain     secretStore
 	remembered   *ui.Signal[bool]
 	testRoot     string
 	win          *mygo.Window

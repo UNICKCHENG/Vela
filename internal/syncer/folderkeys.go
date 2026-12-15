@@ -1,38 +1,25 @@
 package syncer
 
-// FolderKeys is the system credential store. A random reference, never the
-// password itself, is included in the task record.
-type FolderKeys interface {
-	Get(string) ([]byte, error)
-	Set(string, []byte) error
-	Delete(string) error
-}
-
-// UseFolderKeys is called once before the service is exposed to the UI.
-func (s *Service) UseFolderKeys(keys FolderKeys) { s.keys = keys }
-
-// Never hold the service mutex across a Keychain prompt.
+// Remembered folder passwords live in the account vault under a random
+// reference, so the master password unlocks them with the connections. Only the
+// reference is included in the task record.
 func (s *Service) restoreKeys(active map[string]bool) {
-	if s.keys == nil {
-		return
-	}
 	for _, v := range s.Statuses() {
 		if !v.Remember || !v.Locked || !active[v.Cloud] || v.KeyRef == "" {
 			continue
 		}
-		key, err := s.keys.Get(v.KeyRef)
-		if err != nil || len(key) == 0 {
+		key, err := s.c.FolderKey(v.KeyRef)
+		if err != nil || key == "" {
 			continue
 		}
 		s.mu.Lock()
 		t := s.tasks[v.ID]
 		if t != nil && t.Remember && t.Locked && t.KeyRef == v.KeyRef && s.cancel[t.ID] == nil {
-			s.secrets[t.ID] = string(key)
+			s.secrets[t.ID] = key
 			t.Locked = false
 			s.wakeScheduler()
 		}
 		s.mu.Unlock()
-		clear(key)
 	}
 }
 
@@ -64,7 +51,7 @@ func (s *Service) saveFolderKey(t *Task, secret string, renew bool) bool {
 		return true
 	}
 	ref := randomID()
-	if s.keys == nil || s.keys.Set(ref, []byte(secret)) != nil {
+	if s.c.SetFolderKey(ref, secret) != nil {
 		t.Remember = false
 		t.KeyRef = ""
 		return false
@@ -75,9 +62,9 @@ func (s *Service) saveFolderKey(t *Task, secret string, renew bool) bool {
 
 // Release a retired reference only after its replacement is durable.
 func (s *Service) dropKeyLocked(ref string) {
-	if ref == "" || s.keys == nil {
+	if ref == "" {
 		return
 	}
 	s.jobs.Add(1)
-	go func() { defer s.jobs.Done(); _ = s.keys.Delete(ref) }()
+	go func() { defer s.jobs.Done(); _ = s.c.SetFolderKey(ref, "") }()
 }

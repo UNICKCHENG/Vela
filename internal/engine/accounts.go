@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/rclone/rclone/fs/config/obscure"
 )
 
 type Accounts struct {
@@ -15,11 +17,11 @@ type Accounts struct {
 	pass string
 }
 
-func (a *Accounts) read() (Profiles, error) {
+func (a *Accounts) read() (vault, error) {
 	if _, err := os.Stat(a.File); os.IsNotExist(err) && !a.Test {
-		return Profiles{}, nil
+		return vault{profiles: Profiles{}, keys: map[string]string{}}, nil
 	}
-	return ReadProfiles(a.File, a.pass, a.Test)
+	return readVault(a.File, a.pass, a.Test)
 }
 
 func (a *Accounts) List(ctx context.Context, pass string) ([]Cloud, error) {
@@ -39,8 +41,8 @@ func (a *Accounts) List(ctx context.Context, pass string) ([]Cloud, error) {
 		a.pass = pass
 		return p.Clouds(), nil
 	}
-	p, e := a.read()
-	return p.Clouds(), e
+	v, e := a.read()
+	return v.profiles.Clouds(), e
 }
 
 // SetPassword creates an empty encrypted store or re-encrypts the unlocked
@@ -85,7 +87,7 @@ func (a *Accounts) Add(p Profiles) error {
 	if a.pass == "" {
 		return ErrLocked
 	}
-	all, e := ReadProfiles(a.File, a.pass, false)
+	all, e := readVault(a.File, a.pass, false)
 	if e != nil {
 		return e
 	}
@@ -93,22 +95,64 @@ func (a *Accounts) Add(p Profiles) error {
 		if !ValidName(name) || !supported(values, false) {
 			return ErrConfig
 		}
-		if all.hasName(name) {
+		if all.profiles.hasName(name) {
 			return ErrDuplicate
 		}
-		all[name] = values
+		all.profiles[name] = values
 	}
-	return all.Write(a.File, a.pass)
+	return all.write(a.File, a.pass)
+}
+
+// FolderKey returns the folder password remembered under ref, or "" when there
+// is none. Remembered passwords unlock together with the connections.
+func (a *Accounts) FolderKey(ref string) (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pass == "" {
+		return "", ErrLocked
+	}
+	v, e := a.read()
+	if e != nil || v.keys[ref] == "" {
+		return "", e
+	}
+	secret, e := obscure.Reveal(v.keys[ref])
+	if e != nil {
+		return "", ErrConfig
+	}
+	return secret, nil
+}
+
+// SetFolderKey remembers secret under ref, or forgets ref when secret is "".
+func (a *Accounts) SetFolderKey(ref, secret string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.pass == "" {
+		return ErrLocked
+	}
+	v, e := a.read()
+	if e != nil {
+		return e
+	}
+	if secret == "" {
+		if _, ok := v.keys[ref]; !ok {
+			return nil
+		}
+		delete(v.keys, ref)
+	} else {
+		v.keys[ref] = obscure.MustObscure(secret)
+	}
+	return v.write(a.File, a.pass)
 }
 
 func (a *Accounts) Clear() { a.mu.Lock(); a.pass = ""; a.mu.Unlock() }
 func (a *Accounts) Open(ctx context.Context, name string) (*Remote, error) {
 	a.mu.Lock()
-	p, e := a.read()
+	v, e := a.read()
 	a.mu.Unlock()
 	if e != nil {
 		return nil, e
 	}
+	p := v.profiles
 	m := p[name]
 	if m == nil {
 		return nil, ErrUnsupported
@@ -137,11 +181,11 @@ func (a *Accounts) Open(ctx context.Context, name string) (*Remote, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		current, err := a.read()
-		if err != nil || a.pass == "" || current[name] == nil || current[name]["token"] != oldToken {
+		if err != nil || a.pass == "" || current.profiles[name] == nil || current.profiles[name]["token"] != oldToken {
 			return
 		}
-		current[name]["token"] = v
-		if current.Write(a.File, a.pass) == nil {
+		current.profiles[name]["token"] = v
+		if current.write(a.File, a.pass) == nil {
 			oldToken = v
 		}
 	}

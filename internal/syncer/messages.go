@@ -10,7 +10,7 @@ var (
 	verifiedChanges = l10n.New("verifiedChanges", "verified changes")
 	paused          = l10n.New("paused", "paused")
 	interrupted     = l10n.New("interrupted", "the last sync did not finish; check again")
-	keyNotSaved     = l10n.New("keyFailed", "synced, but the password could not be saved to the keychain")
+	keyNotSaved     = l10n.New("keyFailed", "synced, but the password could not be saved with the connections")
 	saveFailed      = l10n.New("saveHistory", "could not save the sync record; check the disk")
 )
 

@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -43,9 +42,6 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 			} else {
 				file := filepath.Join(state, "accounts.conf")
 				service, err = syncer.New(file, state)
-				if err == nil && !syncer.Mobile {
-					service.UseFolderKeys(mygo.Secrets.Service("local.vela.sync.folders"))
-				}
 				_, statErr := os.Lstat(file)
 				firstRun = os.IsNotExist(statErr)
 			}

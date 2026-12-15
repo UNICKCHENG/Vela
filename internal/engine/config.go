@@ -83,34 +83,59 @@ func readConfig(file, pass string) ([]byte, error) {
 	return b, nil
 }
 
+// ReadProfiles reads the rclone remotes of a config file.
 func ReadProfiles(file, pass string, test bool) (Profiles, error) {
+	v, err := readVault(file, pass, test)
+	return v.profiles, err
+}
+
+// vault is the decrypted account store: rclone remotes, and in a section
+// that is not a remote, the folder passwords Vela was asked to remember.
+type vault struct {
+	profiles Profiles
+	keys     map[string]string
+}
+
+// keySection holds remembered folder passwords, obscured as rclone stores
+// passwords. Its name is not a valid remote name, so it is never a connection.
+const keySection = "vela:folder-keys"
+
+func readVault(file, pass string, test bool) (vault, error) {
 	b, err := readConfig(file, pass)
 	if err != nil {
-		return nil, err
+		return vault{}, err
 	}
 	cfg, e := goconfig.LoadFromReader(bytes.NewReader(b))
 	if e != nil {
-		return nil, ErrConfig
+		return vault{}, ErrConfig
 	}
-	result := Profiles{}
+	result := vault{profiles: Profiles{}, keys: map[string]string{}}
 	for _, name := range cfg.GetSectionList() {
+		if name == keySection {
+			keys, err := cfg.GetSection(name)
+			if err != nil {
+				return vault{}, ErrConfig
+			}
+			result.keys = keys
+			continue
+		}
 		if !ValidName(name) {
 			continue
 		}
 		values, err := cfg.GetSection(name)
 		if err != nil {
-			return nil, ErrConfig
+			return vault{}, ErrConfig
 		}
 		if !supported(values, test) {
 			continue
 		}
-		result[name] = values
+		result.profiles[name] = values
 	}
-	for name, values := range result {
+	for name, values := range result.profiles {
 		if values["type"] == "crypt" {
 			base, p, ok := strings.Cut(values["remote"], ":")
-			if !ok || result[base] == nil || result[base]["type"] == "crypt" || !safePrefix(p) {
-				delete(result, name)
+			if !ok || result.profiles[base] == nil || result.profiles[base]["type"] == "crypt" || !safePrefix(p) {
+				delete(result.profiles, name)
 			}
 		}
 	}
@@ -176,7 +201,24 @@ func (p Profiles) Clouds() []Cloud {
 	return out
 }
 
-func (p Profiles) encode(pass string) ([]byte, error) {
+func (p Profiles) encode(pass string) ([]byte, error) { return encode(p, pass) }
+
+// Write saves p as a new account store with no remembered folder passwords.
+func (p Profiles) Write(file, pass string) error { return vault{profiles: p}.write(file, pass) }
+
+func (v vault) write(file, pass string) error {
+	sections := maps.Clone(v.profiles)
+	if len(v.keys) > 0 {
+		sections[keySection] = v.keys
+	}
+	encoded, e := encode(sections, pass)
+	if e != nil {
+		return e
+	}
+	return writeConfig(file, encoded)
+}
+
+func encode(sections map[string]map[string]string, pass string) ([]byte, error) {
 	if strings.TrimSpace(pass) == "" {
 		return nil, ErrLocked
 	}
@@ -184,7 +226,7 @@ func (p Profiles) encode(pass string) ([]byte, error) {
 	if e != nil {
 		return nil, ErrConfig
 	}
-	for name, values := range p {
+	for name, values := range sections {
 		for k, v := range values {
 			if strings.ContainsAny(k+v, "\r\n\x00") {
 				return nil, ErrConfig
@@ -205,14 +247,6 @@ func encryptConfig(data []byte, pass string) []byte {
 	k := key(pass)
 	box := secretbox.Seal(nonce[:], data, &nonce, &k)
 	return []byte(header + "\n" + base64.StdEncoding.EncodeToString(box) + "\n")
-}
-
-func (p Profiles) Write(file, pass string) error {
-	encoded, e := p.encode(pass)
-	if e != nil {
-		return e
-	}
-	return writeConfig(file, encoded)
 }
 
 func writeConfig(file string, encoded []byte) error {
