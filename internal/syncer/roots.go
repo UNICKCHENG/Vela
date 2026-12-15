@@ -3,7 +3,6 @@ package syncer
 import (
 	"context"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +25,7 @@ func validate(s Spec) error {
 		return errors.New("同步选项无效")
 	}
 	if !validLocal(s.Local) || !validPath(s.Remote) || !engine.ValidName(s.Cloud) {
-		return errors.New("请选择独立的子目录，路径不能包含冒号、换行或相对跳转")
+		return errors.New("请选择独立的子目录，路径不能包含换行或相对跳转")
 	}
 	if (s.FromCloud && s.Direction == "up") || (s.Mirror && s.Direction == "both") ||
 		(s.Direction != "both" && s.Direction != "up" && s.Direction != "down") ||
@@ -73,23 +72,10 @@ func diskID(root string) (string, error) {
 }
 
 func checkLocal(ctx context.Context, t Task) error {
-	id, e := localID(ctx, t.Local)
-	if e != nil || id != t.LocalID {
+	if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
 		return errors.New("本地目录已替换或无法访问")
 	}
-	root := diskRoot(t.Local)
-	if root == "" {
-		return nil
-	}
-	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if err != nil || !safeEntry(p) || d.Type()&os.ModeSymlink != 0 || !d.IsDir() && !d.Type().IsRegular() {
-			return errors.New("本地存在符号链接、特殊文件或不可访问目录，请检查后重试")
-		}
-		return nil
-	})
+	return nil
 }
 
 func secureBackup(dir string) error {

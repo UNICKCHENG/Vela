@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -126,6 +127,11 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal("history must stay inside the selected bucket")
 	}
 	write(t, filepath.Join(local, "旅行.txt"), "first")
+	// rclone's backends encode these names, so they sync like any other.
+	odd := []string{"a:b.txt", `back\slash.txt`, " lead.txt", "trail .txt"}
+	for _, name := range odd {
+		write(t, filepath.Join(local, name), "odd "+name)
+	}
 	id := add(t, s, x, pass)
 	run(t, s, id, "", "review")
 	run(t, s, id, s.Plan(id).Digest, "ok")
@@ -167,11 +173,51 @@ func TestS3EndToEnd(t *testing.T) {
 	if read(t, filepath.Join(restore, "旅行.txt")) != "second" {
 		t.Fatal("restore failed")
 	}
-	downloaded(1, "restore of one file")
+	for _, name := range odd {
+		if read(t, filepath.Join(restore, name)) != "odd "+name {
+			t.Fatal("encrypted round trip", name)
+		}
+	}
+	downloaded(int64(1+len(odd)), "restore of each file once")
 	write(t, filepath.Join(restore, "new.txt"), "from second device")
 	run(t, second, other, "", "ok")
 	run(t, s, id, "", "ok")
 	if read(t, filepath.Join(local, "new.txt")) != "from second device" {
 		t.Fatal("reverse sync failed")
+	}
+	// Without encryption the names are the object keys themselves.
+	plain := Spec{Name: "Plain", Local: filepath.Join(root, "plain"), Cloud: "Lab", Remote: "vela-bucket/Plain", Direction: "both", Frequency: "手动"}
+	if err := os.Mkdir(plain.Local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range odd {
+		write(t, filepath.Join(plain.Local, name), "plain "+name)
+	}
+	pid := add(t, s, plain, "")
+	run(t, s, pid, "", "review")
+	run(t, s, pid, s.Plan(pid).Digest, "ok")
+	for _, name := range odd {
+		if read(t, filepath.Join(cloud, "vela-bucket", "Plain", name)) != "plain "+name {
+			t.Fatal("object key", name)
+		}
+	}
+	if err := s.Remove(pid); err != nil {
+		t.Fatal(err)
+	}
+	plain.Local = filepath.Join(root, "plain-restore")
+	plain.FromCloud = true
+	if err := os.Mkdir(plain.Local, 0700); err != nil {
+		t.Fatal(err)
+	}
+	pid = add(t, s, plain, "")
+	run(t, s, pid, "", "review")
+	run(t, s, pid, s.Plan(pid).Digest, "ok")
+	for _, name := range odd {
+		if read(t, filepath.Join(plain.Local, name)) != "plain "+name {
+			t.Fatal("plain round trip", name)
+		}
+	}
+	if st := s.Statuses(); slices.ContainsFunc(st, func(v Status) bool { return v.Skipped != nil }) {
+		t.Fatal("skipped an encodable name")
 	}
 }

@@ -69,7 +69,7 @@ func inspect(ctx context.Context, root engine.Volume) (marker, bool, error) {
 	}
 	for _, r := range rows {
 		if r.Path == markerName {
-			if r.IsDir || r.Size > 1024 {
+			if r.IsDir || r.Skip || r.Size > 1024 {
 				return marker{}, false, errors.New("云端标识异常")
 			}
 			m, err := readMarker(ctx, root)

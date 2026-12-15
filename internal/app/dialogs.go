@@ -385,6 +385,16 @@ func (a *app) taskDetails(t syncer.Status) {
 		}
 		ui.Text(a.message(t.Message)).Style(s.FontSize(13), s.TextColor(color))
 	}
+	if t.Skipped != nil {
+		skipped := t.Skipped.Paths
+		ui.Column().Style(s.Gap(4)).Children(func() {
+			ui.Text(a.msg("skippedCount", map[string]any{"count": len(skipped)})).Style(s.FontSize(13), s.TextColor(orange))
+			ui.Text(a.tr("skippedHint")).Style(muted, s.FontSize(12), s.MaxLines(2))
+		})
+		ui.List(skipped, func(p string) string { return p }, func(p string, _ ui.ListRow) {
+			ui.Text(p).Style(s.FontSize(12), compact).Tooltip(p)
+		}).RowHeight(24).Style(s.Height(min(4, len(skipped))*24+4), s.NoShrink(true))
+	}
 	ui.Row().Style(row).Children(func() {
 		ui.Button(a.tr("removeSync")).Style(danger).OnClick(func() { a.dialog.Set("remove:" + id) })
 		ui.Spacer()

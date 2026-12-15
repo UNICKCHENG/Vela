@@ -419,6 +419,10 @@ func (a *app) pair(t syncer.Status) {
 				when := a.timestamp(time.Unix(t.Updated, 0))
 				ui.Text(when).Style(muted, s.FontSize(11), compact).Tooltip(when)
 			}
+			if t.State != "run" && t.Skipped != nil {
+				count := a.msg("skippedCount", map[string]any{"count": len(t.Skipped.Paths)})
+				ui.Text(count).Style(s.FontSize(11), s.TextColor(orange), compact).Tooltip(count)
+			}
 		})
 		ib(key, map[string]string{"pause": a.tr("pauseSync"), "play": a.tr("resumeSync"), "refresh-cw": a.tr("runNow"), "lock": a.tr("unlock"), "circle-alert": a.tr("detailsHint")}[key], func() { a.action(t) })
 		ib("ellipsis", a.tr("details"), link)

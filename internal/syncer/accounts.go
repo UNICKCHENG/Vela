@@ -122,7 +122,7 @@ func (s *Service) Folders(ctx context.Context, name, dir string) ([]string, erro
 	}
 	var out []string
 	for _, r := range rows {
-		if r.IsDir && validPath(r.Path) {
+		if r.IsDir && !r.Skip && validPath(r.Path) {
 			out = append(out, r.Path)
 		}
 	}

@@ -28,7 +28,14 @@ type File struct {
 }
 
 type Tree map[string]File
-type Snapshot struct{ Local, Remote Tree }
+
+// Snapshot holds the files on both sides. Skipped lists, sorted, the paths
+// left out because they cannot be synced safely. Each tree holds the last
+// synced record of a skipped path, so none of them is seen as changed.
+type Snapshot struct {
+	Local, Remote Tree
+	Skipped       []string `json:"-"`
+}
 
 // Change is one step of a plan. A "conflict" keeps both versions: the
 // local file moves to Copy and is uploaded, then the cloud file is
@@ -42,6 +49,7 @@ type Change struct {
 
 type Plan struct {
 	Changes []Change
+	Skipped []string `json:",omitempty"`
 	Digest  string
 	Total   int64
 	Risk    bool
@@ -76,30 +84,23 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 	if s.Direction == "up" && len(l) == 0 && len(r) > 0 || s.Direction == "down" && len(r) == 0 && len(l) > 0 {
 		return p, errors.New("源目录为空，已停止以保护目标文件")
 	}
+	p.Skipped = now.Skipped
 	removed := map[string]int{}
 	keys := map[string]bool{}
-	folded := map[string]string{}
+	// Names in use, folded as a case-insensitive disk sees them.
+	taken := map[string]bool{}
 	for _, side := range []Tree{l, r} {
 		for k := range side {
-			if !validPath(k) {
-				return p, errors.New("存在不兼容的文件路径，已停止")
-			}
 			keys[k] = true
 			for a := k; a != "."; a = path.Dir(a) {
-				lower := fold(a)
-				if prev, ok := folded[lower]; ok && prev != a {
-					return p, errors.New("存在仅大小写不同的路径，已停止")
-				}
-				folded[lower] = a
+				taken[fold(a)] = true
 			}
 		}
 	}
+	for _, k := range now.Skipped {
+		taken[fold(k)] = true
+	}
 	for k := range keys {
-		for a := path.Dir(k); a != "."; a = path.Dir(a) {
-			if keys[a] {
-				return p, errors.New("文件与目录重名，已停止")
-			}
-		}
 		a, x := l[k]
 		b, y := r[k]
 		var u, v File
@@ -153,7 +154,7 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 			c.Size = b.Size
 		case "conflict":
 			c.Size, c.Replace = a.Size+b.Size, false
-			c.Copy = conflictCopy(k, a.ModTime, label, func(name string) bool { _, taken := folded[fold(name)]; return taken })
+			c.Copy = conflictCopy(k, a.ModTime, label, func(name string) bool { return taken[fold(name)] })
 		}
 		p.Changes = append(p.Changes, c)
 		if strings.HasPrefix(op, "remove") {
@@ -211,12 +212,14 @@ func conflictCopy(k, mtime, label string, taken func(string) bool) string {
 	}
 }
 
+// validPath accepts a clean relative path. Colons, backslashes and
+// surrounding spaces are allowed, since rclone's backends encode them.
 func validPath(k string) bool {
-	if k == "" || path.Clean(k) != k || k == "." || k == ".." || strings.HasPrefix(k, "../") || strings.HasPrefix(k, "/") || strings.ContainsAny(k, ":\\\n\r\x00") {
+	if k == "" || path.Clean(k) != k || k == "." || k == ".." || strings.HasPrefix(k, "../") || strings.HasPrefix(k, "/") || strings.ContainsAny(k, "\n\r\x00") {
 		return false
 	}
 	for _, part := range strings.Split(k, "/") {
-		if !allowedComponent(part) || strings.TrimSpace(part) != part || strings.HasPrefix(strings.ToLower(part), ".vela-") || strings.EqualFold(part, markerName) {
+		if !allowedComponent(part) || strings.HasPrefix(strings.ToLower(part), ".vela-") || strings.EqualFold(part, markerName) {
 			return false
 		}
 	}

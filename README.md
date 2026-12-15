@@ -53,7 +53,7 @@ Press **⌘N** to add a sync and choose a folder on your Mac and a cloud folder.
 - **Files on your Mac.** Choose an empty or new cloud folder. Vela uploads first. Encrypt file contents only, include file names, or include both file and folder names.
 - **Files in the cloud.** Choose the original cloud folder and an empty local folder. Vela downloads first. If Vela encrypted it, enter the original folder password. If you imported a `crypt` remote, select it directly and leave additional encryption off.
 
-Review the paths and proposed changes before you start. Two-way sync stops when the same file has conflicting edits. One-way sync keeps files found only at the destination unless you enable mirroring, which moves those files to history after review.
+Review the paths and proposed changes before you start. When the same file changes on both sides, two-way sync keeps both versions. It renames your local copy, for example to `notes (conflict 2026-12-14 093000).txt`, and syncs both files. One-way sync keeps files found only at the destination unless you enable mirroring, which moves those files to history. Vela asks you to review a run that would remove more than half of the files on one side.
 
 > [!IMPORTANT]
 > Your master password unlocks saved connections. A separate folder password decrypts your files. Keep that password and an independent backup. Run only one writer against a cloud folder at a time.

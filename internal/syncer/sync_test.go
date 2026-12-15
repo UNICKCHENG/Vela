@@ -236,17 +236,22 @@ func TestMirror(t *testing.T) {
 }
 
 func TestGuards(t *testing.T) {
-	for _, p := range []string{"", "../a", "a/../b", "/", "a\nb", "x:", "x/.vela-history/b", "a/./b"} {
+	for _, p := range []string{"", "../a", "a/../b", "/", "a\nb", "x/.vela-history/b", "a/./b", "a/.vela.json"} {
 		if validPath(p) {
+			t.Fatal(p)
+		}
+	}
+	for _, p := range []string{"x:", `a\b`, " lead", "trail /x"} {
+		if !validPath(p) {
 			t.Fatal(p)
 		}
 	}
 	x := Spec{Direction: "both"}
 	m := Tree{"a": File{Size: 1}}
-	if _, e := compare(x, nil, Snapshot{m, m}, "conflict"); e == nil {
+	if _, e := compare(x, nil, Snapshot{Local: m, Remote: m}, "conflict"); e == nil {
 		t.Fatal("unsafe merge")
 	}
-	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Tree{}, m}, "conflict"); e == nil {
+	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Local: Tree{}, Remote: m}, "conflict"); e == nil {
 		t.Fatal("empty mirror")
 	}
 }
@@ -358,7 +363,13 @@ func TestStaleApprovalAndExclusions(t *testing.T) {
 	if e := os.Symlink(x.Local+"/file", x.Local+"/symlink"); e != nil {
 		t.Fatal(e)
 	}
-	run(t, s, id, s.Plan(id).Digest, "error")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if st := s.Statuses()[0]; st.Skipped == nil || len(st.Skipped.Paths) != 1 || st.Skipped.Paths[0] != "symlink" {
+		t.Fatal("symlink not reported", st.Skipped)
+	}
+	if _, err := os.Lstat(r + "/symlink"); !os.IsNotExist(err) {
+		t.Fatal("symlink synced")
+	}
 }
 
 func TestCancelled(t *testing.T) {

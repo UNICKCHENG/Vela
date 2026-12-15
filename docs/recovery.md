@@ -73,11 +73,11 @@ If you still know the folder password but did not export its key, you can create
 
 | Mode | When an existing file changes | Files found on only one side |
 | --- | --- | --- |
-| Two-way | Compare both sides with the last successful sync. Divergent edits stop the task. | Copy new files to the other side. Review deletions before applying them. |
+| Two-way | Compare both sides with the last successful sync. When both sides changed a file, keep both versions. The local one gets a new name, such as `notes (conflict 2026-12-14 093000).txt`, and both sync. | Copy new files to the other side. Move the other side's copy of a deleted file to history, then remove it. Keep a file deleted on one side but changed on the other. |
 | Upload or download | Update from the source. Review overwrites of independently changed destination files. | Copy new source files and keep destination-only files. |
-| Mirror | Update from the source with the same overwrite checks. | Copy new source files and move destination-only files to history after review. |
+| Mirror | Update from the source with the same overwrite checks. | Copy new source files and move destination-only files to history. |
 
-The first sync requires review. Vela rescans after approval and asks again if the plan changes. A one-way run stops if the source is empty and the destination has files. Creating an encrypted folder requires at least one local file.
+The first sync requires review, and so does a run that would remove more than half of the files on one side. Vela rescans after approval and asks again if the plan changes. A one-way run stops if the source is empty and the destination has files. Creating an encrypted folder requires at least one local file.
 
 Before replacing or removing files, Vela records the operation, copies the previous version to history and verifies the copy. Plain folders use a sibling `.vela-history` directory. For version 2, Vela needs write access to the sibling history folder before it can replace or remove cloud files. If copying or verifying the previous version fails, Vela stops before changing that file. To read version 2 history with rclone, create a separate `crypt` remote pointing to the sibling `.vela-history/<ID>/` with the original password, salt and name settings. For version 1, use `Vela-Photos:history`. History is not pruned automatically. To recover an earlier version, pause sync and copy the version to a separate location for inspection.
 
@@ -85,13 +85,13 @@ After transfer, Vela rescans both sides and verifies transferred content using S
 
 ## When a sync stops
 
-- **Conflicting edits.** Save both versions outside the sync folders. Put the version you want at the same path on both sides, then check again.
-- **Interrupted transfer.** Completed writes remain in place. On restart, Vela pauses unfinished work and requires a fresh review. Preserve the source, destination and history. If `.vela-part-*` files remain, pause the task and move them outside the sync folders after making a backup.
+- **Errors.** A scheduled folder retries on its own after an error, first after a minute and then at doubling intervals up to its schedule. Choose **Retry** to try sooner.
+- **Interrupted transfer.** Completed writes remain in place. On restart, Vela pauses unfinished work. When you continue, Vela rescans both sides and plans from the files it finds. It removes leftover `.vela-part-*` files.
 - **Missing or damaged marker.** Stop and verify the account, path and backups. Do not fabricate a marker or initialize a new folder over suspected ciphertext.
 - **Removed task.** Removing a task leaves files and backups in place. If both folders now contain files, save the local copy separately and use an empty folder to reestablish two-way sync.
 
 ## Limits to plan for
 
-Vela syncs regular files. It skips `.DS_Store` by default and does not reproduce empty directories, file permissions, macOS extended attributes or native Google Workspace documents. Symlinks and special files can stop the scan. Keep credentials and configuration backups outside the sync tree.
+Vela syncs regular files. It skips `.DS_Store` by default and does not reproduce empty directories, file permissions, macOS extended attributes or native Google Workspace documents. Vela skips symlinks, special files, unreadable folders, names that differ only in case, a file and a folder with the same name, names the cloud lists twice and names with line breaks or other control characters. Skipped items stay as they are on both sides, and **Sync Details** lists them. Keep credentials and configuration backups outside the sync tree.
 
 Locks are local to one device. Two connections may point to the same storage. Other clients can change files between a scan and a write, so avoid concurrent writers and keep a separate backup.

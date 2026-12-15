@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	"vela/internal/syncer"
@@ -63,5 +64,33 @@ func TestConflictCopiesFollowLanguage(t *testing.T) {
 		if len(kept) != 1 {
 			t.Fatalf("%s: no copy named with %q", tag, a.tr("conflictCopy"))
 		}
+	}
+}
+
+// The review lists a conflict as keeping both versions, beside the other
+// changes. It no longer stops the folder.
+func TestReviewShowsKeepBoth(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := preview()
+		a.chooseLanguage("en")
+		st := a.tasks.Peek()[1]
+		plan := syncer.Plan{Risk: true, Total: 2 << 20, Changes: []syncer.Change{
+			{Path: "notes.txt", Action: "conflict", Size: 2 << 20, Copy: "notes (conflict 2026-12-14 093000).txt"},
+			{Path: "drafts/a.txt", Action: "removeRemote", Size: 1 << 10},
+			{Path: "drafts/b.txt", Action: "removeRemote", Size: 1 << 10},
+			{Path: "drafts/c.txt", Action: "removeRemote", Size: 1 << 10},
+		}}
+		tt := ui.NewTester(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24), s.Gap(12), s.Background(bg)).Children(func() {
+				a.reviewPlan(st, plan, func() {}, func() {})
+			})
+		}, 560, 480)
+		tt.SetDark(dark)
+		tt.Advance(100 * time.Millisecond)
+		if !tt.HasExactText(a.tr("keepBoth")) || !tt.HasExactText(a.tr("risk")) || !tt.HasExactText(a.tr("confirm")) {
+			t.Fatal(tt.Texts())
+		}
+		capture(t, "review-keep-both-"+map[bool]string{false: "light", true: "dark"}[dark], tt.Image)
+		tt.Close()
 	}
 }

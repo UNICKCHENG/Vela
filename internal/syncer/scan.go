@@ -3,11 +3,28 @@ package syncer
 import (
 	"context"
 	"errors"
+	"io/fs"
+	"maps"
+	"os"
 	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"vela/internal/engine"
 )
+
+// skips holds paths left out of a sync. A folder covers everything in it.
+type skips map[string]bool
+
+func (k skips) covers(p string) bool {
+	for a := p; a != "."; a = path.Dir(a) {
+		if k[a] {
+			return true
+		}
+	}
+	return false
+}
 
 func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	var n Snapshot
@@ -18,26 +35,112 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	if err != nil {
 		return n, errors.New("排除规则无效")
 	}
+	skip, err := unlisted(ctx, diskRoot(t.Local), include)
+	if err != nil {
+		return n, err
+	}
 	// A part file left by a crashed download is never synced. Only a run
 	// that holds the writer slot knows none is live and removes it.
 	part := func(string) {}
 	if ep.writer {
 		part = func(p string) { _ = ep.local.Remove(ctx, p) }
 	}
-	n.Local, err = scan(ctx, ep.local, false, include, part)
+	n.Local, err = scan(ctx, ep.local, false, include, skip, part)
 	if err != nil {
 		return n, err
 	}
 	if ep.create && t.Crypt != "" {
 		n.Remote = Tree{}
-		return n, nil
+	} else {
+		n.Remote, err = scan(ctx, ep.data, t.Crypt == "", include, skip, nil)
+		if errors.Is(err, missing) && (ep.create || t.Crypt != "" && ep.marker.Version == legacyLayout && t.Base == nil) {
+			n.Remote, err = Tree{}, nil
+		}
+		if err != nil {
+			return n, err
+		}
 	}
-	n.Remote, err = scan(ctx, ep.data, t.Crypt == "", include, nil)
-	if errors.Is(err, missing) && (ep.create || t.Crypt != "" && ep.marker.Version == legacyLayout && t.Base == nil) {
-		n.Remote = Tree{}
-		err = nil
+	n.settle(skip, t.Base)
+	return n, nil
+}
+
+// unlisted finds the local entries rclone's local backend leaves out of a
+// listing or cannot list: symlinks, special files and unreadable folders.
+// Excluded paths are not visited.
+func unlisted(ctx context.Context, root string, include func(string) bool) (skips, error) {
+	skip := skips{}
+	if root == "" {
+		return skip, nil
 	}
-	return n, err
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if p == root {
+			return err
+		}
+		rel, _ := filepath.Rel(root, p)
+		rel = filepath.ToSlash(rel)
+		folder := d != nil && d.IsDir()
+		if include(rel) && (err != nil || !safeEntry(p) || d.Type()&os.ModeSymlink != 0 || !folder && !d.Type().IsRegular()) {
+			skip[rel] = true
+		}
+		if folder && skip.covers(rel) || folder && !include(rel) {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if err != nil {
+		return nil, errors.New("本地目录已替换或无法访问")
+	}
+	return skip, nil
+}
+
+// settle skips the paths the two sides cannot hold apart: names that
+// differ only in case, and a file with the name of a folder. Each skipped
+// path then keeps its last synced record on both sides, so it is never
+// seen as new, changed or deleted.
+func (n *Snapshot) settle(skip skips, base *Snapshot) {
+	names := slices.Concat(slices.Collect(maps.Keys(n.Local)), slices.Collect(maps.Keys(n.Remote)), slices.Collect(maps.Keys(skip)))
+	folded := map[string]string{}
+	for _, k := range names {
+		for a := k; a != "."; a = path.Dir(a) {
+			f := fold(a)
+			if prev, ok := folded[f]; ok && prev != a {
+				skip[a], skip[prev] = true, true
+			}
+			folded[f] = a
+			if a == k {
+				continue
+			}
+			if _, ok := n.Local[a]; ok {
+				skip[a] = true
+			}
+			if _, ok := n.Remote[a]; ok {
+				skip[a] = true
+			}
+		}
+	}
+	var old Snapshot
+	if base != nil {
+		old = *base
+	}
+	for _, side := range []struct{ now, old Tree }{{n.Local, old.Local}, {n.Remote, old.Remote}} {
+		for k := range side.now {
+			if skip.covers(k) {
+				delete(side.now, k)
+			}
+		}
+		for k, f := range side.old {
+			if skip.covers(k) {
+				side.now[k] = f
+			}
+		}
+	}
+	n.Skipped = slices.Sorted(maps.Keys(skip))
 }
 
 // Local files compare by size and mtime, as in rclone. Attribute, tag and
@@ -50,11 +153,14 @@ func fileInfo(row engine.Entry) (File, error) {
 }
 
 // part is set only for the local side. It receives each download part
-// file, which is then left out of the tree.
-func scan(ctx context.Context, vol directory, plain bool, include func(string) bool, part func(string)) (Tree, error) {
+// file, which is then left out of the tree. An entry that cannot be synced
+// is added to skip, and a path already in skip is not listed.
+func scan(ctx context.Context, vol directory, plain bool, include func(string) bool, skip skips, part func(string)) (Tree, error) {
 	tree := Tree{}
 	// Filter before the engine asks the backend about each file.
-	wanted := func(p string) bool { return !(plain && p == markerName) && path.Base(p) != ".DS_Store" && include(p) }
+	wanted := func(p string) bool {
+		return !(plain && p == markerName) && path.Base(p) != ".DS_Store" && include(p) && !skip[p]
+	}
 	pending := []string{""}
 	for len(pending) > 0 {
 		dir := pending[len(pending)-1]
@@ -72,21 +178,15 @@ func scan(ctx context.Context, vol directory, plain bool, include func(string) b
 				part(r.Path)
 				continue
 			}
-			if !validPath(r.Path) {
-				return nil, engine.ErrUnsafe
+			if r.Skip || !validPath(r.Path) || !engine.Plain(path.Base(r.Path)) {
+				skip[r.Path] = true
+				continue
 			}
 			if r.IsDir {
 				pending = append(pending, r.Path)
 				continue
 			}
-			if _, exists := tree[r.Path]; exists {
-				return nil, engine.ErrUnsafe
-			}
-			f, err := fileInfo(r)
-			if err != nil {
-				return nil, err
-			}
-			tree[r.Path] = f
+			tree[r.Path] = File{Size: r.Size, ModTime: r.ModTime, Hashes: r.Hashes}
 		}
 	}
 	return tree, ctx.Err()

@@ -21,7 +21,13 @@ type Status struct {
 	ID, State, Message   string
 	Done, Total, Updated int64
 	Locked               bool
+	Skipped              *Skips `json:",omitempty"`
 }
+
+// Skips lists, sorted, the paths the last plan left alone because they
+// cannot be synced safely. It is immutable once exposed through Status,
+// which stays comparable.
+type Skips struct{ Paths []string }
 
 type Event struct {
 	At            int64

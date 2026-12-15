@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/rclone/rclone/backend/crypt"
 	_ "github.com/rclone/rclone/backend/drive"
@@ -23,6 +24,7 @@ import (
 	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/fs/filter"
 	"github.com/rclone/rclone/fs/hash"
+	"github.com/rclone/rclone/lib/encoder"
 )
 
 var Version = fs.VersionTag
@@ -214,6 +216,9 @@ type Entry struct {
 	Size    int64
 	ModTime string
 	Hashes  map[string]string
+	// Skip marks an entry that cannot be synced safely: a name listed twice,
+	// as Google Drive allows, or an object of unknown size.
+	Skip bool
 }
 
 func (v Volume) contentEncrypted() bool { return v.cipher != nil && !v.plainData }
@@ -230,7 +235,8 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 	if dir != "" || v.dir != "" {
 		marker = ""
 	}
-	seen := map[string]bool{}
+	// seen holds each name's index in out, or -1 when it is not included.
+	seen := map[string]int{}
 	out := make([]Entry, 0, len(rows))
 	for _, r := range rows {
 		if e := ctx.Err(); e != nil {
@@ -258,23 +264,33 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 				return nil, ErrUnsafe
 			}
 		}
-		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\\\x00") || seen[name] {
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 			return nil, ErrUnsafe
 		}
-		seen[name] = true
-		if include != nil && !include(join(dir, name)) {
+		// Google Drive allows several items with one name. None of them
+		// can be told apart, so the name is skipped.
+		if i, ok := seen[name]; ok {
+			if i >= 0 {
+				out[i].Skip = true
+			}
 			continue
 		}
+		if include != nil && !include(join(dir, name)) {
+			seen[name] = -1
+			continue
+		}
+		seen[name] = len(out)
 		row := Entry{Path: join(dir, name), IsDir: !file}
 		if file {
 			row.Size = o.Size()
-			if v.contentEncrypted() {
-				row.Size, e = v.cipher.DecryptedSize(row.Size)
-				if e != nil {
-					return nil, ErrUnsafe
+			if row.Size < 0 {
+				row.Skip = true
+			} else if v.contentEncrypted() {
+				if row.Size, e = v.cipher.DecryptedSize(row.Size); e != nil {
+					row.Skip = true
 				}
 			}
-			if include != nil {
+			if include != nil && !row.Skip {
 				row, e = v.describe(ctx, row, o)
 				if e != nil {
 					return nil, e
@@ -356,6 +372,14 @@ func (v Volume) Stat(ctx context.Context, p string) (Entry, error) {
 		}
 	}
 	return v.describe(ctx, Entry{Path: p, Size: size}, o)
+}
+
+// Plain reports whether a listed name is stored under the same name in a
+// local folder. rclone lists a control character as a symbol such as ␊
+// and quotes a name that already holds such a symbol. A local folder on
+// macOS stores neither the way rclone lists it.
+func Plain(name string) bool {
+	return !strings.ContainsRune(name, encoder.QuoteRune) && !strings.ContainsFunc(encoder.Standard.Decode(name), unicode.IsControl)
 }
 
 func Exclusions(patterns string) (func(string) bool, error) {

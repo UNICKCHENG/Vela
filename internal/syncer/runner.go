@@ -116,6 +116,13 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	} else {
 		t.Failures = 0
 	}
+	// A run that made a plan reports what it left out.
+	if p.Digest != "" {
+		t.Skipped = nil
+		if len(p.Skipped) > 0 {
+			t.Skipped = &Skips{Paths: p.Skipped}
+		}
+	}
 	if t.State != "review" {
 		msg := t.Message
 		if err == nil && !keyFailed {
