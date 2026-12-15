@@ -13,11 +13,11 @@ Vela は [MyGo](https://mygo.run/) で開発したネイティブアプリです
 
 **開発プレビュー版 · macOS を中心に開発中 · [MIT ライセンス](../LICENSE)**
 
-Apple シリコン搭載の Mac では、GitHub の [Releases](https://github.com/UNICKCHENG/Vela/releases) で公開された DMG と対応する `.sha256` ファイルをダウンロードできます。保存先で `shasum -a 256 -c Vela-0.2.1-macOS-arm64.dmg.sha256` を実行し、チェックサムを確認してください。ファイル名は実際のものに置き換えます。プレビュー版はアドホック署名のみで、Apple の公証は受けていません。
+Apple シリコン搭載の Mac では、GitHub の [Releases](https://github.com/UNICKCHENG/Vela/releases) で公開された DMG と対応する `.sha256` ファイルをダウンロードできます。保存先で `shasum -a 256 -c Vela-0.2.2-macOS-arm64.dmg.sha256` を実行し、チェックサムを確認してください。ファイル名は実際のものに置き換えます。プレビュー版はアドホック署名のみで、Apple の公証は受けていません。
 
 Vela は 1 日に 1 回、正式版の更新を確認します。「設定」で自動確認をオフにしたり、「アップデートを確認」で今すぐ確認したりできます。アプリ内でダウンロードした DMG は自動で検証されます。DMG を開き、同期が完了したら Vela を終了し、新しい Vela を「アプリケーション」にドラッグして置き換えます。
 
-Windows では、Intel または AMD の PC なら `Vela-0.2.1-Windows-x64.exe`、Snapdragon などの Arm PC なら `Vela-0.2.1-Windows-arm64.exe`（実際のバージョンに置き換え）をダウンロードしてそのまま実行します。署名されていないため、初回起動時に SmartScreen の警告が出ることがあります。更新はアプリ内で完了します。ダウンロードと検証が終わったら「再起動して更新」を押すと、Vela.exe が置き換えられて再び開きます。Vela.exe はユーザーフォルダなど、書き込みできるフォルダに置いてください。
+Windows では、Intel または AMD の PC なら `Vela-0.2.2-Windows-x64.exe`、Snapdragon などの Arm PC なら `Vela-0.2.2-Windows-arm64.exe`（実際のバージョンに置き換え）をダウンロードしてそのまま実行します。署名されていないため、初回起動時に SmartScreen の警告が出ることがあります。更新はアプリ内で完了します。ダウンロードと検証が終わったら「再起動して更新」を押すと、Vela.exe が置き換えられて再び開きます。Vela.exe はユーザーフォルダなど、書き込みできるフォルダに置いてください。
 
 ## クラウドに接続せずに試す
 

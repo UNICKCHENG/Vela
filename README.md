@@ -13,11 +13,11 @@ Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/
 
 **Developer preview · macOS first · [MIT](LICENSE)**
 
-For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.2.1-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
+For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.2.2-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
 
 Vela checks for stable releases daily. Open **Settings → Check for Updates** to check now or turn off automatic checks. Vela verifies the DMG against GitHub’s SHA-256 digest before you open it. Let sync finish, quit Vela, then drag the new app to Applications and replace the old copy.
 
-On Windows, download `Vela-0.2.1-Windows-x64.exe` for an Intel or AMD PC, or `Vela-0.2.1-Windows-arm64.exe` for an Arm PC such as a Snapdragon laptop, with the current version, and run it. The executable is unsigned, so SmartScreen may warn the first time. Updates install inside the app. Once the download passes verification, **Restart to Update** replaces Vela.exe and reopens Vela. Keep Vela.exe in a folder you can write to, such as one in your user folder.
+On Windows, download `Vela-0.2.2-Windows-x64.exe` for an Intel or AMD PC, or `Vela-0.2.2-Windows-arm64.exe` for an Arm PC such as a Snapdragon laptop, with the current version, and run it. The executable is unsigned, so SmartScreen may warn the first time. Updates install inside the app. Once the download passes verification, **Restart to Update** replaces Vela.exe and reopens Vela. Keep Vela.exe in a folder you can write to, such as one in your user folder.
 
 ## Try it without a cloud account
 
