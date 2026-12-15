@@ -199,24 +199,10 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	if err != nil {
 		return p, err
 	}
+	// Each transfer was checked against the backend's size and stored hash
+	// as it ran. Only the planned paths may have changed since the plan.
 	if !consistent(now, after, p) {
 		return p, errors.New("传输期间目录有变动，未更新基线，请重新检查")
-	}
-	var verified []string
-	for _, x := range p.Changes {
-		if x.Action == "up" || x.Action == "down" {
-			verified = append(verified, x.Path)
-		}
-	}
-	if len(verified) > 0 {
-		s.mu.Lock()
-		current.Message = "正在校验内容"
-		current.Done = t.Total
-		s.mu.Unlock()
-		s.changed()
-		if e := verify(ctx, ep.local, ep.data, verified); e != nil {
-			return p, errors.New("内容校验未通过，已保留上次同步记录")
-		}
 	}
 	if ctx.Err() != nil {
 		return p, ctx.Err()

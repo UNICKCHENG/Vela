@@ -12,7 +12,9 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -65,13 +67,26 @@ func TestS3EndToEnd(t *testing.T) {
 	}
 	backend := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
 	var denied atomic.Bool
+	// Count object downloads other than the small folder marker.
+	var downloads atomic.Int64
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if denied.Load() {
 			http.Error(w, "access denied", http.StatusForbidden)
 			return
 		}
+		key, inBucket := strings.CutPrefix(r.URL.Path, "/vela-bucket/")
+		q := r.URL.Query()
+		if r.Method == http.MethodGet && inBucket && key != "" && path.Base(key) != markerName && !q.Has("prefix") && !q.Has("list-type") {
+			downloads.Add(1)
+		}
 		backend.ServeHTTP(w, r)
 	}))
+	downloaded := func(want int64, step string) {
+		t.Helper()
+		if n := downloads.Load(); n != want {
+			t.Fatalf("%s: %d object downloads, want %d", step, n, want)
+		}
+	}
 	defer server.Close()
 	cert := filepath.Join(root, "test.pem")
 	write(t, cert, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})))
@@ -114,6 +129,7 @@ func TestS3EndToEnd(t *testing.T) {
 	id := add(t, s, x, pass)
 	run(t, s, id, "", "review")
 	run(t, s, id, s.Plan(id).Digest, "ok")
+	downloaded(0, "first upload")
 	before := digest(s.tasks[id].Base)
 	denied.Store(true)
 	run(t, s, id, "", "error")
@@ -123,6 +139,7 @@ func TestS3EndToEnd(t *testing.T) {
 	denied.Store(false)
 	write(t, filepath.Join(local, "旅行.txt"), "second")
 	run(t, s, id, "", "ok")
+	downloaded(0, "replacing upload with backup")
 	export := filepath.Join(root, "portable.conf")
 	data, err := s.ExportConfig(true)
 	if err != nil {
@@ -150,6 +167,7 @@ func TestS3EndToEnd(t *testing.T) {
 	if read(t, filepath.Join(restore, "旅行.txt")) != "second" {
 		t.Fatal("restore failed")
 	}
+	downloaded(1, "restore of one file")
 	write(t, filepath.Join(restore, "new.txt"), "from second device")
 	run(t, second, other, "", "ok")
 	run(t, s, id, "", "ok")

@@ -154,6 +154,10 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			ep.data = encrypted.Sub("data")
 			ep.backup = encrypted.Sub("history")
 			b, e := encrypted.Read(ctx, "verify", 128)
+			// With file names in the clear, a wrong key fails on the content.
+			if errors.Is(e, engine.ErrVerify) {
+				return ep, wrongPassword
+			}
 			if e != nil && !errors.Is(e, missing) {
 				return ep, e
 			}

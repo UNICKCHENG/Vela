@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/hash"
 	"github.com/rclone/rclone/fs/object"
 	"github.com/rclone/rclone/fs/operations"
@@ -21,9 +22,27 @@ func (v Volume) Open(ctx context.Context, p string) (io.ReadCloser, error) {
 	if e != nil {
 		return nil, classify(ctx, e)
 	}
-	r, e := operations.Open(ctx, o)
-	if e != nil {
+	var check *received
+	if v.local == "" {
+		t, stored, e := v.storedHash(ctx, o)
+		if e != nil {
+			return nil, e
+		}
+		h, e := hash.NewMultiHasherTypes(hash.NewHashSet(t))
+		if e != nil {
+			return nil, ErrIO
+		}
+		check = &received{h: h, t: t, stored: stored, size: o.Size()}
+	}
+	var r io.ReadCloser
+	if r, e = operations.Open(ctx, o); e != nil {
 		return nil, classify(ctx, e)
+	}
+	if check != nil {
+		check.ReadCloser = r
+		r = check
+	} else {
+		r = source{r, o}
 	}
 	if v.contentEncrypted() {
 		dec, err := v.cipher.DecryptData(r)
@@ -70,6 +89,55 @@ func StreamSum(ctx context.Context, r io.Reader) (string, error) {
 	return sums[hash.SHA256], ctx.Err()
 }
 
+// source is a local file being read for upload. It keeps the local
+// object so a backend that needs the plaintext hash before the transfer
+// can ask for it, as S3 does for MD5.
+type source struct {
+	io.ReadCloser
+	o fs.Object
+}
+
+// upload answers Hash from the local file, which rclone hashes only when
+// asked. This is what rclone copy offers a backend for a local source.
+type upload struct {
+	fs.ObjectInfo
+	plain fs.Object
+}
+
+func (u upload) Hash(ctx context.Context, t hash.Type) (string, error) { return u.plain.Hash(ctx, t) }
+
+// received checks the bytes the backend served, ciphertext for an
+// encrypted volume, against the object's size and stored hash when they end.
+type received struct {
+	io.ReadCloser
+	h      *hash.MultiHasher
+	t      hash.Type
+	stored string
+	size   int64
+	err    error
+}
+
+func (r *received) Read(b []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	n, err := r.ReadCloser.Read(b)
+	r.h.Write(b[:n])
+	if err == io.EOF && !matches(r.h, r.t, r.stored, r.size) {
+		err = ErrVerify
+	}
+	if err != nil && err != io.EOF {
+		r.err = err
+	}
+	return n, err
+}
+
+// matches compares hashed transfer bytes with what the backend reports.
+// Without a stored hash only the size is compared, as rclone does.
+func matches(h *hash.MultiHasher, t hash.Type, stored string, size int64) bool {
+	return (size < 0 || h.Size() == size) && (stored == "" || h.Sums()[t] == stored)
+}
+
 type progressWriter func(int64)
 
 func (w progressWriter) Write(b []byte) (int, error) {
@@ -87,7 +155,8 @@ func TransferReader(ctx context.Context, r io.Reader, progress func(int64)) io.R
 
 // CopyHistory only writes a fresh history path in this session. rclone can
 // copy the original ciphertext on the server or stream it if unsupported.
-// The caller verifies the backup through both plaintext views before writing.
+// operations.Copy then compares both objects' size and common stored
+// hash and removes a copy that differs.
 func (v Volume) CopyHistory(ctx context.Context, dst Volume, p string) error {
 	if v.backend != dst.backend || v.cipher != dst.cipher || v.local != "" || v.key(p, false) == dst.key(p, false) {
 		return ErrUnsafe
@@ -105,6 +174,7 @@ func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, whe
 		return e
 	}
 	name := v.key(p, false)
+	plain, _ := in.(source)
 	in = TransferReader(ctx, in, progress)
 	if v.local != "" {
 		return v.putLocal(ctx, name, in, size, when)
@@ -117,9 +187,34 @@ func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, whe
 		}
 		size = v.cipher.EncryptedSize(size)
 	}
-	src := object.NewStaticObjectInfo(name, when, size, true, nil, nil)
-	_, e := v.backend.Put(ctx, in, src)
-	return classify(ctx, e)
+	var src fs.ObjectInfo = object.NewStaticObjectInfo(name, when, size, true, nil, nil)
+	// Ciphertext hashes are unknown until sent. rclone's crypt backend has
+	// the same limit, and such objects are compared by modification time.
+	if plain.o != nil && !v.contentEncrypted() {
+		src = upload{src, plain.o}
+	}
+	// Hash the bytes as they are sent, then compare with what the backend
+	// stored, as rclone's crypt backend does. Nothing is read back.
+	t := hash.None
+	if types := v.hashTypes(); len(types) > 0 {
+		t = types[0]
+	}
+	h, e := hash.NewMultiHasherTypes(hash.NewHashSet(t))
+	if e != nil {
+		return ErrIO
+	}
+	o, e := v.backend.Put(ctx, io.TeeReader(in, h), src)
+	if e != nil {
+		return classify(ctx, e)
+	}
+	stored, e := storedSum(ctx, o, t)
+	if e != nil {
+		return e
+	}
+	if h.Size() != size || !matches(h, t, stored, o.Size()) {
+		return ErrVerify
+	}
+	return ctx.Err()
 }
 
 func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size int64, when time.Time) error {
@@ -143,9 +238,11 @@ func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size in
 	if e == nil {
 		e = f.Sync()
 	}
-	closeErr := f.Close()
-	if e != nil || closeErr != nil || n != size {
-		return ErrIO
+	if closeErr := f.Close(); e == nil && (closeErr != nil || n != size) {
+		e = ErrIO
+	}
+	if e != nil {
+		return classify(ctx, e)
 	}
 	if e = root.Chtimes(tmp, when, when); e != nil {
 		return ErrIO

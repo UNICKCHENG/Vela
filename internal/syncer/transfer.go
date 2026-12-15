@@ -149,14 +149,16 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			var backupErr error
 			if dstLocal {
 				backupErr = copyFile(ctx, dst, bak, p, *old, nil)
+				if backupErr == nil {
+					// Both copies are on this disk.
+					backupErr = verify(ctx, dst, bak, []string{p})
+				}
 			} else {
+				// rclone compares size and stored hash of both objects.
 				backupErr = ep.data.CopyHistory(ctx, bak, p)
 			}
 			if backupErr != nil {
 				return backupErr
-			}
-			if e := verify(ctx, dst, bak, []string{p}); e != nil {
-				return e
 			}
 			op.Phase = "write"
 			if e := s.journal(t.ID, op); e != nil {

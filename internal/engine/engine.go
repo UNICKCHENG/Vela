@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,6 +33,9 @@ var (
 	ErrIO      = errors.New("rclone 操作失败，请检查连接、访问权限和可用空间")
 	ErrChanged = errors.New("本地文件已变化，请重新检查")
 	ErrUnsafe  = errors.New("目录有重名或不支持的文件，无法安全同步")
+	// ErrVerify means one file's content failed a check. Only the marker
+	// check, reported as ErrDecrypt, says the password is wrong.
+	ErrVerify = errors.New("内容校验未通过，已保留上次同步记录")
 )
 
 func init() {
@@ -56,8 +60,8 @@ func classify(ctx context.Context, err error) error {
 	switch {
 	case err == nil:
 		return nil
-	case errors.Is(err, crypt.ErrorEncryptedBadBlock):
-		return ErrDecrypt
+	case errors.Is(err, crypt.ErrorEncryptedBadBlock), errors.Is(err, ErrVerify):
+		return ErrVerify
 	case errors.Is(err, fs.ErrorDirNotFound), errors.Is(err, fs.ErrorObjectNotFound):
 		return ErrMissing
 	case errors.Is(err, os.ErrPermission), errors.Is(err, fs.ErrorPermissionDenied):
@@ -285,27 +289,52 @@ func (v Volume) List(ctx context.Context, dir string, include func(string) bool)
 	return out, ctx.Err()
 }
 
+// hashTypes lists the hashes the backend keeps for its objects. The first
+// four keep existing baselines comparable. Others, such as OneDrive's
+// QuickXorHash, follow in rclone's fixed order.
+func (v Volume) hashTypes() []hash.Type {
+	supported := v.backend.Hashes()
+	var out []hash.Type
+	for _, t := range append([]hash.Type{hash.SHA256, dropbox.DbHashType, hash.MD5, hash.SHA1}, supported.Array()...) {
+		if supported.Contains(t) && !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// storedHash never reads content. An object without a stored hash is
+// compared by size and modification time, as rclone does.
+func (v Volume) storedHash(ctx context.Context, o fs.Object) (hash.Type, string, error) {
+	for _, t := range v.hashTypes() {
+		sum, e := storedSum(ctx, o, t)
+		if e != nil || sum != "" {
+			return t, sum, e
+		}
+	}
+	return hash.None, "", nil
+}
+
+func storedSum(ctx context.Context, o fs.Object, t hash.Type) (string, error) {
+	if t == hash.None {
+		return "", nil
+	}
+	sum, e := o.Hash(ctx, t)
+	if e != nil && !errors.Is(e, hash.ErrUnsupported) {
+		return "", classify(ctx, e)
+	}
+	return sum, nil
+}
+
 func (v Volume) describe(ctx context.Context, row Entry, o fs.Object) (Entry, error) {
 	row.ModTime = o.ModTime(ctx).UTC().Format(time.RFC3339Nano)
 	if v.local == "" {
-		for _, h := range []hash.Type{hash.SHA256, dropbox.DbHashType, hash.MD5, hash.SHA1} {
-			if v.backend.Hashes().Contains(h) {
-				sum, e := o.Hash(ctx, h)
-				if e != nil && !errors.Is(e, hash.ErrUnsupported) {
-					return row, classify(ctx, e)
-				}
-				if sum != "" {
-					row.Hashes = map[string]string{h.String(): sum}
-					break
-				}
-			}
+		t, sum, e := v.storedHash(ctx, o)
+		if e != nil {
+			return row, e
 		}
-		if len(row.Hashes) == 0 {
-			sum, e := v.Sum(ctx, row.Path)
-			if e != nil {
-				return row, e
-			}
-			row.Hashes = map[string]string{"SHA256": sum}
+		if sum != "" {
+			row.Hashes = map[string]string{t.String(): sum}
 		}
 	}
 	return row, ctx.Err()
