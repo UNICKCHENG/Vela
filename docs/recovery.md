@@ -14,7 +14,7 @@ First identify how the cloud folder was created. Leave the original files in pla
 ## Reconnect a Vela folder
 
 1. Sign in to the same cloud account on the new Mac, select the same drive or reconnect the same S3 endpoint and bucket. You can also import your existing rclone configuration.
-2. Choose **Add Sync → Link Existing Folder**. Select the original cloud folder. For a Vela-encrypted folder, choose the root containing `.vela.json`. Leave the objects inside it untouched.
+2. Choose **Add Sync** and select the original cloud folder. Vela finds its files and starts from the cloud. For a Vela-encrypted folder, choose the root containing `.vela.json`. Leave the objects inside it untouched.
 3. Select an empty local folder. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
 4. If prompted, enter the original folder password. Vela verifies the password and folder ID with [rclone crypt](https://rclone.org/crypt/) before presenting the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer passes verification.
 
@@ -39,7 +39,7 @@ Vela keeps existing layouts in place. Always select the original root when recon
 
 Choose **Import Connections** and open the original `rclone.conf` containing both the `crypt` remote and its storage remote. Preserve the password, salt and filename settings. If the source configuration is encrypted, enter its password. Vela protects the local copy with the master password you set during setup on the new Mac.
 
-Select the imported `crypt` remote in **Link Existing Folder** and choose the folder as it appears through that remote. Use an empty local folder. Leave additional encryption off. Avoid syncing the underlying ciphertext as a second task.
+In **Add Sync**, select the imported `crypt` remote and choose the folder as it appears through that remote. Use an empty local folder. Leave additional encryption off. Avoid syncing the underlying ciphertext as a second task.
 
 Vela imports supported connections into a separate account store. It leaves the source configuration untouched. Keep the original configuration for unsupported backends and credentials that depend on external files or environment settings.
 

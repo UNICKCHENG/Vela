@@ -37,51 +37,49 @@ func (a *app) syncDialog(c *ui.Context, edit *syncer.Status) {
 		return
 	}
 	if edit != nil {
-		a.syncForm(c, names, ui.NewSignal(edit.Local), ui.NewSignal(edit.Cloud), ui.NewSignal(edit.Remote), ui.NewSignal(edit.Frequency), ui.NewSignal(false), false, edit)
+		a.syncForm(c, names, ui.NewSignal(edit.Local), ui.NewSignal(edit.Cloud), ui.NewSignal(edit.Remote), ui.NewSignal(edit.Frequency), edit)
 		return
 	}
 	defaultCloud := names[0]
 	if key := a.page.Peek(); strings.HasPrefix(key, "cloud:") {
 		defaultCloud = strings.TrimPrefix(key, "cloud:")
 	}
-	mode := ui.NewSignal(0)
-	busy := ui.NewSignal(false)
-	cloud, remote := ui.NewSignal(defaultCloud), ui.NewSignal("")
-	locals := [2]*ui.Signal[string]{ui.NewSignal(""), ui.NewSignal("")}
+	local, cloud, remote := ui.NewSignal(""), ui.NewSignal(defaultCloud), ui.NewSignal("")
 	initialFreq := "自动"
 	if syncer.Mobile {
 		initialFreq = "手动"
 	}
 	if a.testRoot != "" {
-		locals[0].Set(filepath.Join(a.testRoot, "Local"))
-		locals[1].Set(filepath.Join(a.testRoot, "Restore"))
+		local.Set(filepath.Join(a.testRoot, "Local"))
 		remote.Set("Demo")
 		initialFreq = "手动"
 	}
-	freq := ui.NewSignal(initialFreq)
-	slidingPicker(mode, a.label("add"), a.tr("createSync"), a.tr("linkFolder")).Disabled(busy)
-	ui.DynamicOn(mode.Get, func(i int) {
-		a.syncForm(c, names, locals[i], cloud, remote, freq, busy, i == 1, nil)
-	})
+	a.syncForm(c, names, local, cloud, remote, ui.NewSignal(initialFreq), nil)
 }
 
-// Each mode owns its password fields, direction and pending folder inspection.
-func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq *ui.Signal[string], busy *ui.Signal[bool], link bool, edit *syncer.Status) {
-	oneWay := "up"
-	remoteHint := "remoteHint"
-	if link {
-		oneWay = "down"
-		remoteHint = "existingHint"
-	}
-	directions := []string{"both", oneWay}
-	if edit != nil {
-		directions = []string{"both", "up", "down"}
+// cloudFirst tells whether a new sync starts from the cloud: the cloud folder
+// already holds files, plain or encrypted by Vela. An empty one starts from
+// this device.
+func cloudFirst(mode string) bool { return mode != "" && mode != "new" }
+
+// The password fields and directions follow the inspected cloud folder, so one
+// form both creates a new sync and links an existing folder.
+func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq *ui.Signal[string], edit *syncer.Status) {
+	busy := ui.NewSignal(false)
+	// Follows the latest inspection. A new folder keeps the previous answer until its own lands.
+	fromCloud := ui.NewSignal(false)
+	directions := func() []string {
+		switch {
+		case edit != nil:
+			return []string{"both", "up", "down"}
+		case fromCloud.Get():
+			// Uploading into a folder that has files still starts from this device.
+			return []string{"both", "down", "up"}
+		}
+		return []string{"both", "up"}
 	}
 	mismatch := func(dir int, mode string) string {
-		if edit == nil {
-			return modeMismatch(link, dir, mode)
-		}
-		if directions[dir] == "down" && mode == "new" {
+		if edit != nil && directions()[dir] == "down" && mode == "new" {
 			return "noCloudFiles"
 		}
 		return ""
@@ -90,7 +88,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 	index := 0
 	if edit != nil {
 		initial = edit.Spec
-		index = slices.Index(directions, initial.Direction)
+		index = slices.Index(directions(), initial.Direction)
 		if initial.Crypt == "" {
 			initial.Crypt = "full"
 		}
@@ -137,12 +135,18 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 		folder.Set("")
 		browse.Set(false)
 	})
-	ui.Watch(func() string { return directions[direction.Get()] }, func(_, prev string) {
+	if edit == nil {
+		ui.Watch(func() string { return info.Get().Mode }, func(mode, _ string) { fromCloud.Set(cloudFirst(mode)) })
+		// The one-way choices differ by side, so start over from the default.
+		ui.Watch(fromCloud.Get, func(_, _ bool) { direction.Set(index) })
+	}
+	ui.Watch(func() string { return directions()[direction.Get()] }, func(_, prev string) {
 		if prev != "" {
 			mirror.Set(false)
 			errMsg.Set("")
 		}
 	})
+	ui.Watch(local.Get, func(_, _ string) { errMsg.Set("") })
 	ui.Watch(current, func(v, prev location) {
 		secret.Set("")
 		repeat.Set("")
@@ -173,18 +177,8 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 		if edit != nil {
 			ui.Text(a.tr("editSync")).Style(title)
 		}
-		ui.ScrollView().Disabled(busy).Style(s.Dynamic(func() s.Attr {
-			if syncer.Mobile {
-				return s.Height(410)
-			}
-			if browse.Get() || encrypted.Get() {
-				return s.Height(384)
-			}
-			if edit != nil || direction.Get() != 0 || advanced.Get() {
-				return s.Height(336)
-			}
-			return s.Height(284)
-		}), s.NoShrink(true)).Children(func() {
+		// Fit the fields and scroll only when the window is too short for them.
+		ui.ScrollView().Disabled(busy).Style(s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(7), s.Padding(3, 16, 4, 3), s.NoShrink(true)).Children(func() {
 				if edit != nil {
 					field(a.tr("name"), func() { ui.TextInput(localName).Style(grow) })
@@ -200,7 +194,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							return
 						}
 						ui.TextInput(local).Placeholder(func() string {
-							if link && direction.Get() == 0 {
+							if fromCloud.Get() && direction.Get() == 0 {
 								return a.tr("emptyLocal")
 							}
 							return a.tr("localHint")
@@ -213,7 +207,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							}
 							if len(folders) > 0 {
 								p := folders[0]
-								if edit == nil && !link && (remote.Peek() == "" || remote.Peek() == filepath.Base(local.Peek())) {
+								if edit == nil && (remote.Peek() == "" || remote.Peek() == filepath.Base(local.Peek())) {
 									remote.Set(filepath.Base(p))
 								}
 								local.Set(p)
@@ -221,31 +215,29 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 						})
 					})
 				}
-				if !link {
-					localField()
-				}
+				localField()
 				field(a.tr("clouds"), func() { ui.Select(cloud, names).Style(grow) })
 				field(a.tr("remote"), func() {
-					ui.TextInput(remote).Placeholder(a.tr(remoteHint)).Style(grow)
+					ui.TextInput(remote).Placeholder(a.tr("remoteHint")).Style(grow)
 					ui.Button(a.tr("choose")).OnClick(func() { browse.Set(!browse.Peek()) })
 				})
 				a.folderBrowser(cloud, remote, folder, browse)
-				if link {
-					localField()
-				}
 				if syncer.Mobile {
-					ui.Text(a.tr(oneWay) + " · " + a.tr("manual")).Style(muted)
+					ui.Text(func() string { return a.tr(directions()[1]) + " · " + a.tr("manual") }).Style(muted)
 				} else {
 					field(a.tr("direction"), func() {
-						labels := make([]string, len(directions))
-						for i, key := range directions {
-							labels[i] = a.tr(key)
-						}
-						modes := ui.Segmented(direction, labels...).FillEqually()
-						modes.Style(grow, s.Basis(0))
-						for i := range directions {
-							modes.Choice(i).Style(s.Padding(3, 3))
-						}
+						ui.DynamicOn(func() int { return len(directions()) }, func(int) {
+							keys := directions()
+							labels := make([]string, len(keys))
+							for i, key := range keys {
+								labels[i] = a.tr(key)
+							}
+							modes := ui.Segmented(direction, labels...).FillEqually()
+							modes.Style(grow, s.Basis(0))
+							for i := range keys {
+								modes.Choice(i).Style(s.Padding(3, 3))
+							}
+						})
 					})
 					ui.Show(func() bool { return direction.Get() != 0 }, func() { ui.Checkbox(mirror, a.tr("mirror")) })
 					a.frequencyField(freq)
@@ -267,7 +259,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 						}
 						if a.isCrypt(r.Cloud) && r.Mode != "" {
 							field(a.tr("encryption"), func() { icon("lock", 15, blue); ui.Text(a.tr("cryptRemote")).Style(muted) })
-							if link && direction.Get() == 0 {
+							if edit == nil && cloudFirst(r.Mode) && direction.Get() == 0 {
 								ui.Text(a.tr("plain")).Style(muted)
 							}
 							return
@@ -294,7 +286,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							field(a.tr("encryption"), func() { ui.Text(a.tr(r.Mode)).Style(grow) })
 							field(a.tr("original"), func() { ui.TextInput(secret).Password(true).Placeholder(a.tr("detected")).Style(grow) })
 							a.rememberField(remember)
-							if link {
+							if edit == nil {
 								ui.Text(a.tr("decrypt")).Style(muted)
 							}
 						case "plain":
@@ -302,6 +294,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 								ui.Text(a.tr("plain")).Style(muted)
 							}
 						default:
+							ui.Text(a.tr("emptyCloud")).Style(muted)
 							field(a.tr("encryption"), func() {
 								ui.Switch(encrypted, "").Label(a.tr("enableCrypt"))
 								ui.Text(a.tr("plainLocal")).Style(muted)
@@ -333,7 +326,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 				rules = exclude.Get()
 			}
 			return local.Get() == edit.Local && current() == (location{edit.Cloud, edit.Remote}) &&
-				directions[direction.Get()] == edit.Direction && mirror.Get() == edit.Mirror &&
+				directions()[direction.Get()] == edit.Direction && mirror.Get() == edit.Mirror &&
 				remember.Get() == edit.Remember && rules == edit.Exclude && secret.Get() == ""
 		}
 		ctx, cancelAdd := context.WithCancel(a.lifetime)
@@ -382,7 +375,8 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 					errMsg.Set(a.tr(hint))
 					return
 				}
-				x := syncer.Spec{FromCloud: link, Local: local.Peek(), Cloud: l.Cloud, Remote: l.Dir, Direction: directions[direction.Peek()], Mirror: mirror.Peek(), Frequency: freq.Peek()}
+				x := syncer.Spec{Local: local.Peek(), Cloud: l.Cloud, Remote: l.Dir, Direction: directions()[direction.Peek()], Mirror: mirror.Peek(), Frequency: freq.Peek()}
+				x.FromCloud = cloudFirst(r.Mode) && x.Direction != "up"
 				if syncer.Mobile {
 					x.Name = localName.Peek()
 				}
@@ -404,7 +398,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 				if advanced.Peek() {
 					x.Exclude = exclude.Peek()
 				}
-				if !link && r.Mode == "new" && encrypted.Peek() && !a.isCrypt(l.Cloud) {
+				if r.Mode == "new" && encrypted.Peek() && !a.isCrypt(l.Cloud) {
 					x.Crypt = crypt.Peek()
 					if len([]rune(secret.Peek())) < 12 || secret.Peek() != repeat.Peek() {
 						errMsg.Set(a.tr("mismatch"))
@@ -468,14 +462,4 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 			})
 		})
 	})
-}
-
-func modeMismatch(link bool, direction int, mode string) string {
-	if link && mode == "new" {
-		return "noCloudFiles"
-	}
-	if !link && direction == 0 && mode != "" && mode != "new" {
-		return "linkInstead"
-	}
-	return ""
 }

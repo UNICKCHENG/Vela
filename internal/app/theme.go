@@ -37,9 +37,11 @@ func init() {
 }
 
 var (
-	blue    = s.LightDark(s.Hex("#087dff"), s.Hex("#69b3ff"))
-	green   = s.LightDark(s.Hex("#079a6f"), s.Hex("#49cfac"))
-	orange  = s.LightDark(s.Hex("#b55a12"), s.Hex("#ffb778"))
+	blue   = s.LightDark(s.Hex("#087dff"), s.Hex("#69b3ff"))
+	green  = s.LightDark(s.Hex("#079a6f"), s.Hex("#49cfac"))
+	orange = s.LightDark(s.Hex("#b55a12"), s.Hex("#ffb778"))
+	// danger marks every button that removes something, where it starts and where it is confirmed.
+	danger  = s.TextColor(s.Palette.Danger)
 	bg      = s.LightDark(s.Hex("#ffffff"), s.Hex("#191c23"))
 	row     = s.Of(s.Align(s.Center), s.Gap(10))
 	grow    = s.Of(s.Grow(1), s.MinWidth(0))

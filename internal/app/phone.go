@@ -67,7 +67,7 @@ func (a *app) phoneView() {
 							ui.Text(t.Name).Style(title)
 							ui.Text(a.method(t) + " · " + t.Cloud + ":/" + t.Remote)
 							ui.Text(a.message(t.Message)).Style(muted)
-							ui.Button(a.tr("removeSync")).Style(s.Height(44), s.TextColor(orange)).OnClick(func() { a.dialog.Set("remove:" + id) })
+							ui.Button(a.tr("removeSync")).Style(s.Height(44), danger).OnClick(func() { a.dialog.Set("remove:" + id) })
 							return
 						}
 						a.sheet(kind, panel)

@@ -26,7 +26,7 @@ make try
 ```
 
 1. Click **Local Test ↗** to open the temporary workspace in Finder.
-2. Choose **Add Sync → New Sync**. Keep the defaults, select **Review Changes**, then **Start Sync**. Look for `Hello.txt` in `Cloud/Demo`.
+2. Choose **Add Sync**. Keep the defaults, select **Review Changes**, then **Start Sync**. Look for `Hello.txt` in `Cloud/Demo`.
 3. Create a file in `Cloud/Demo` and run the sync again. It should appear in `Local`.
 
 Each test session starts fresh. Press **⌘Q** to quit test mode and run `open -n build/Vela.app` to connect a real account. To build a drag-and-drop installer, run `make dmg`. The disk image in `build/` is for the Mac's current architecture.
@@ -48,10 +48,10 @@ New Google Drive connections default to **Limited access** (`drive.file`). Only 
 
 ## Choose where to start
 
-Press **⌘N** to add a sync. For the first two-way sync, start with one side empty.
+Press **⌘N** to add a sync and choose a folder on your Mac and a cloud folder. Vela checks the cloud folder and starts from the side that has files. For the first two-way sync, start with one side empty.
 
-- **New Sync** starts with files on your Mac. Choose an empty cloud folder. Encrypt file contents only, include file names, or include both file and folder names.
-- **Link Existing Folder** starts with files in the cloud. Choose the original cloud folder and an empty local folder. If Vela encrypted it, enter the original folder password. If you imported a `crypt` remote, select it directly and leave additional encryption off.
+- **Files on your Mac.** Choose an empty or new cloud folder. Vela uploads first. Encrypt file contents only, include file names, or include both file and folder names.
+- **Files in the cloud.** Choose the original cloud folder and an empty local folder. Vela downloads first. If Vela encrypted it, enter the original folder password. If you imported a `crypt` remote, select it directly and leave additional encryption off.
 
 Review the paths and proposed changes before you start. Two-way sync stops when the same file has conflicting edits. One-way sync keeps files found only at the destination unless you enable mirroring, which moves those files to history after review.
 

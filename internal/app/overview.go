@@ -168,7 +168,7 @@ func filterIndex(t syncer.Status) int {
 func (a *app) folders(tasks *ui.Memo[[]syncer.Status]) {
 	ui.Row().Style(row, s.Gap(18), s.Height(152), s.NoShrink(true), s.Padding(0, 24), s.Radius(15), s.Background(s.LightDark(s.Hex("#f0f6ff"), s.Hex("#1d2a3c")))).Children(func() {
 		ui.Dynamic(func() { a.banner(tasks.Get()) })
-		a.heatmap(tasks)
+		ui.Dynamic(func() { a.safety(tasks.Get()) })
 	})
 	ui.Row().Style(row, s.Height(62), s.NoShrink(true)).Children(func() {
 		ui.Text(a.tr("folders")).Style(s.FontSize(16), s.FontWeight(s.Bold))
@@ -326,6 +326,38 @@ func (a *app) banner(tasks []syncer.Status) {
 	})
 }
 
+// safety tells whether the files are safe: when a sync last finished without
+// error, and how many folders wait for the user, as the Review filter counts.
+func (a *app) safety(tasks []syncer.Status) {
+	var latest int64
+	attention := 0
+	for _, t := range tasks {
+		latest = max(latest, t.Updated)
+		if filterIndex(t) == 4 {
+			attention++
+		}
+	}
+	last := a.tr("notYet")
+	if latest > 0 {
+		last = a.timestamp(time.Unix(latest, 0))
+	}
+	color := s.Palette.Text
+	if attention > 0 {
+		color = orange
+	}
+	stat := func(label, value string, color s.Color) {
+		ui.Column().Style(s.Gap(6), s.NoShrink(true)).Children(func() {
+			ui.Text(label).Style(muted, compact)
+			ui.Text(value).Style(s.FontSize(17), s.FontWeight(s.Semibold), s.TextColor(color), compact).Tooltip(value)
+		})
+	}
+	ui.Row().Style(row, s.NoShrink(true), s.Gap(20)).Children(func() {
+		stat(a.tr("lastGood"), last, s.Palette.Text)
+		ui.Box().Style(s.Width(1), s.Height(42), s.Background(s.Palette.Border))
+		stat(a.tr("needsReview"), a.msg("folderTotal", map[string]any{"count": attention}), color)
+	})
+}
+
 func (a *app) status(t syncer.Status) (string, string, s.Color) {
 	switch {
 	case t.State == "run":
@@ -373,7 +405,8 @@ func (a *app) pair(t syncer.Status) {
 				ui.Text("/"+t.Remote).Style(muted, compact).Tooltip("/" + t.Remote)
 			})
 		})
-		ui.Column().Style(s.Width(100), s.NoShrink(true), s.Gap(5)).OnClick(func() { a.action(t) }).Children(func() {
+		// The status only reports; the buttons beside it pause and sync.
+		ui.Column().Style(s.Width(100), s.NoShrink(true), s.Gap(5)).Children(func() {
 			ui.Text(label).Style(s.FontSize(13), s.TextColor(color), compact).Tooltip(label)
 			if t.State == "run" {
 				fraction := -1.0

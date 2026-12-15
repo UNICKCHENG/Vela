@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -117,15 +118,12 @@ func TestLocalTestUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("重试")
+	// An empty cloud folder starts from this Mac and offers encryption.
 	waitFor("云端加密")
-	click("关联已有文件夹")
-	waitFor("仅下载")
-	waitFor("未找到云端文件，请选择已有数据的文件夹。")
-	if tt.HasExactText("云端加密") || len(service.Statuses()) != 0 {
+	waitFor(a.tr("emptyCloud"))
+	if !tt.HasExactText("仅上传") || tt.HasExactText("仅下载") || len(service.Statuses()) != 0 {
 		t.Fatal(tt.Texts())
 	}
-	click("新建同步")
-	waitFor("云端加密")
 	capture(t, "local-form", tt.Image)
 	click("启用云端加密")
 	tt.Advance(300 * time.Millisecond)
@@ -182,10 +180,20 @@ func TestLocalTestUI(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The same form now finds files in the cloud and starts from there.
 	click("添加同步")
-	click("关联已有文件夹")
-	waitFor("Restore")
 	waitFor(a.tr("plain"))
+	waitFor("仅下载")
+	if tt.HasExactText("云端加密") {
+		t.Fatal("offered encryption for a folder with files", tt.Texts())
+	}
+	capture(t, "add-cloud-files", tt.Image)
+	// Files on both sides keep the first two-way sync from starting.
+	click("检查变更")
+	waitFor(a.tr("needEmptyLocal"))
+	click("Local")
+	click("Restore")
+	tt.Advance(250 * time.Millisecond)
 	click("手动")
 	tt.Advance(250 * time.Millisecond)
 	click("自定义")
@@ -340,6 +348,69 @@ func TestCompactLocalizedDialogs(t *testing.T) {
 			end = bounds.X + bounds.W
 		}
 		capture(t, "detail-"+lang, tt.Image)
+		tt.Close()
+	}
+}
+
+// The details dialog follows the task: a sync that starts while it is open
+// shows as running without Sync Now, and one that ends offers it again.
+func TestDetailsFollowLiveState(t *testing.T) {
+	a := preview()
+	tasks := slices.Clone(a.tasks.Peek())
+	tasks[2].State = "pause" // only the folder under test offers Sync Now
+	a.tasks.Set(tasks)
+	a.dialog.Set("detail:" + tasks[1].ID)
+	tt := ui.NewTester(a.view, 930, 620)
+	defer tt.Close()
+	tt.Advance(350 * time.Millisecond)
+	if !tt.HasExactText(a.tr("runNow")) || tt.HasExactText(a.tr("done")) {
+		t.Fatal("idle details", tt.Texts())
+	}
+	set := func(state, message string) {
+		next := slices.Clone(a.tasks.Peek())
+		next[1].State, next[1].Message = state, message
+		a.tasks.Set(next)
+		tt.Advance(350 * time.Millisecond)
+	}
+	set("run", "正在校验内容")
+	if tt.HasExactText(a.tr("runNow")) || !tt.HasExactText(a.tr("done")) || !tt.HasExactText(a.tr("verifyContent")) {
+		t.Fatal("running details", tt.Texts())
+	}
+	capture(t, "detail-live", tt.Image)
+	set("ok", "校验完成")
+	if !tt.HasExactText(a.tr("runNow")) || tt.HasExactText(a.tr("done")) {
+		t.Fatal("finished details", tt.Texts())
+	}
+}
+
+// Removing a sync is confirmed once in the danger style, with the focus on
+// Cancel, so Enter keeps the sync. The preview has no engine: a removal
+// reaching it would panic.
+func TestRemoveConfirmationKeepsByDefault(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		a := preview()
+		id := a.tasks.Peek()[1].ID
+		a.dialog.Set("detail:" + id)
+		tt := ui.NewTester(a.view, 930, 620)
+		tt.SetDark(dark)
+		tt.Advance(350 * time.Millisecond)
+		if e := tt.Click(a.tr("removeSync")); e != nil {
+			t.Fatal(e)
+		}
+		tt.Advance(350 * time.Millisecond)
+		if a.dialog.Peek() != "remove:"+id || !tt.Focused(a.tr("cancel")) || !tt.HasExactText(a.tr("remove")) {
+			t.Fatal(a.dialog.Peek(), tt.Texts())
+		}
+		name := "remove-confirm"
+		if dark {
+			name += "-dark"
+		}
+		capture(t, name, tt.Image)
+		tt.Key(0, ui.KeyEnter)
+		tt.Advance(350 * time.Millisecond)
+		if a.dialog.Peek() != "" {
+			t.Fatal("Enter did not cancel", a.dialog.Peek())
+		}
 		tt.Close()
 	}
 }

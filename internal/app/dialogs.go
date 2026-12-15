@@ -58,6 +58,17 @@ func (a *app) buttons(label string, run func()) {
 	})
 }
 
+// dangerButtons ends a dialog confirming a removal as macOS alerts do: the
+// action shows in the danger color and is never the default, so the focus
+// and Enter stay on Cancel.
+func (a *app) dangerButtons(label string, run func()) {
+	ui.Row().Style(row, s.Padding(8, 0, 0, 0)).Children(func() {
+		ui.Spacer()
+		ui.Button(a.tr("cancel")).OnClick(a.close).AutoFocus()
+		ui.Button(label).Style(danger).OnClick(run)
+	})
+}
+
 func field(label string, child func()) {
 	ui.Row().Style(row, s.MinHeight(31), s.NoShrink(true)).Children(func() {
 		ui.Text(label).Style(s.Width(108), s.NoShrink(true), s.FontSize(13))
@@ -67,7 +78,8 @@ func field(label string, child func()) {
 
 func (a *app) sheet(kind string, panel ui.Element) {
 	if !syncer.Mobile {
-		panel.Style(s.Width(536), s.MaxWidth(560), s.Padding(24), s.Gap(12), s.Radius(18))
+		// Cap the height so a tall form scrolls its fields and keeps its buttons in view.
+		panel.Style(s.Width(536), s.MaxWidth(560), s.MaxHeight(s.Percent(94)), s.Padding(24), s.Gap(12), s.Radius(18))
 	}
 	action, id, _ := strings.Cut(kind, ":")
 	if action == "settings" {
@@ -140,38 +152,37 @@ func (a *app) sheet(kind string, panel ui.Element) {
 			}).RowHeight(52).Style(s.Height(295))
 		})
 	case "detail":
-		if t.State == "run" {
-			ui.DynamicOn(func() bool { a.tasks.Get(); return a.find(id).State == "run" }, func(running bool) {
-				if !running {
-					a.taskDetails(a.find(id))
-					return
+		// Follow the task while the dialog is open: a sync that starts shows
+		// its progress and is not offered again, and one that ends shows how.
+		ui.DynamicOn(func() detailKey { a.tasks.Get(); return keyOf(a.find(id)) }, func(k detailKey) {
+			if k.State != "run" {
+				a.taskDetails(a.find(id))
+				return
+			}
+			name := a.find(id).Name
+			ui.Text(name).Style(strong, compact).Tooltip(name)
+			ui.Dynamic(func() {
+				a.tasks.Get()
+				current := a.find(id)
+				ui.Text(a.message(current.Message)).Style(muted)
+				fraction := -1.0
+				if current.Total > 0 {
+					fraction = float64(current.Done) / float64(current.Total)
 				}
-				ui.Text(t.Name).Style(strong, compact).Tooltip(t.Name)
-				ui.Dynamic(func() {
-					a.tasks.Get()
-					current := a.find(id)
-					ui.Text(a.message(current.Message)).Style(muted)
-					fraction := -1.0
-					if current.Total > 0 {
-						fraction = float64(current.Done) / float64(current.Total)
-					}
-					ui.ProgressBar(fraction).Style(s.Width(s.Fill))
-				})
-				ui.Row().Style(row).Children(func() {
-					ui.Button(a.tr("pause")).OnClick(func() { a.close(); a.report(a.core.Pause(id)) })
-					ui.Spacer()
-					ui.PrimaryButton(a.tr("done")).OnClick(a.close)
-				})
+				ui.ProgressBar(fraction).Style(s.Width(s.Fill))
 			})
-			return
-		}
-		a.taskDetails(t)
+			ui.Row().Style(row).Children(func() {
+				ui.Button(a.tr("pause")).OnClick(func() { a.close(); a.report(a.core.Pause(id)) })
+				ui.Spacer()
+				ui.PrimaryButton(a.tr("done")).OnClick(a.close)
+			})
+		})
 	case "remove":
 		ui.Text(a.msg("removePrompt", map[string]any{"name": t.Name})).Style(s.MaxLines(5))
 		if t.KeyRef != "" {
 			ui.Text(a.tr("retireKey")).Style(muted)
 		}
-		a.buttons(a.tr("remove"), func() { a.close(); a.report(a.core.Remove(id)) })
+		a.dangerButtons(a.tr("remove"), func() { a.close(); a.report(a.core.Remove(id)) })
 	case "unlock":
 		remember := ui.NewSignal(t.Remember)
 		password := ui.NewSignal("")
@@ -331,6 +342,22 @@ func (a *app) retryRow(message string, retry func()) {
 	})
 }
 
+// detailKey holds what the details dialog shows of a task. A running task
+// keys on its state alone, so progress updates the bar without remaking the
+// buttons.
+type detailKey struct {
+	syncer.Spec
+	State, Message string
+	Locked         bool
+}
+
+func keyOf(t syncer.Status) detailKey {
+	if t.State == "run" {
+		return detailKey{State: t.State}
+	}
+	return detailKey{t.Spec, t.State, t.Message, t.Locked}
+}
+
 func (a *app) taskDetails(t syncer.Status) {
 	id := t.ID
 
@@ -372,7 +399,7 @@ func (a *app) taskDetails(t syncer.Status) {
 		ui.Text(a.message(t.Message)).Style(s.FontSize(13), s.TextColor(color))
 	}
 	ui.Row().Style(row).Children(func() {
-		ui.Button(a.tr("removeSync")).Style(s.TextColor(orange)).OnClick(func() { a.dialog.Set("remove:" + id) })
+		ui.Button(a.tr("removeSync")).Style(danger).OnClick(func() { a.dialog.Set("remove:" + id) })
 		ui.Spacer()
 		if t.State == "ok" {
 			ui.Button(a.tr("pause")).OnClick(func() { a.close(); a.report(a.core.Pause(id)) })

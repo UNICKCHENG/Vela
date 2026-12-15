@@ -58,7 +58,7 @@ For sync changes, add a regression test beside the affected code. Use the same `
 
 1. Create an encrypted sync using `Local` and `TestCloud:Demo`. Use a disposable password and confirm the first transfer.
 2. Remove the task in its details view. Keep the test window open so the temporary workspace stays the same.
-3. Link the existing `Demo` folder to the empty `Restore` folder. Enter the same password and review the download.
+3. Add a sync for the existing `Demo` folder with the empty `Restore` folder. Enter the same password and review the download.
 4. Compare `Restore/Hello.txt` with `Local/Hello.txt`. A wrong password should never start a transfer.
 
 For UI changes, check the 930 × 620 desktop window, keyboard navigation, light and dark appearance, and all five languages. For documentation changes, check relative links and preview the rendered Markdown.
