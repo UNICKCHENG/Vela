@@ -235,6 +235,8 @@ func provider(typ string) string {
 		return "google-drive"
 	case "s3":
 		return "database"
+	case "webdav":
+		return "server"
 	case "onedrive", "dropbox":
 		return typ
 	}

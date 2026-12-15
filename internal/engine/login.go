@@ -2,12 +2,19 @@ package engine
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
+	"net/http"
+	"net/netip"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 
+	"github.com/rclone/rclone/backend/webdav/api"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/config/configmap"
+	"github.com/rclone/rclone/fs/config/obscure"
 	"github.com/rclone/rclone/lib/oauthutil"
 
 	"vela/internal/l10n"
@@ -17,6 +24,12 @@ var (
 	ErrLogin    = l10n.New("loginFailed", "authorization did not finish")
 	ErrEndpoint = l10n.New("badEndpoint", "enter a valid HTTPS endpoint")
 	ErrS3       = l10n.New("needS3", "enter a connection name, region and access key")
+	ErrServer   = l10n.New("badServer", "enter an HTTPS server address; HTTP only on the local network")
+	// Why a WebDAV server did not list its root when the connection was added.
+	ErrSignIn      = l10n.New("serverSignIn", "the server rejected the username or password")
+	ErrUnreachable = l10n.New("serverUnreachable", "cannot reach the server")
+	ErrCertificate = l10n.New("serverCertificate", "the server's certificate is not trusted")
+	ErrNotWebDAV   = l10n.New("notWebDAV", "no WebDAV folder at this address")
 	// rclone's shared Google client "will stop working during 2026", so a new
 	// Drive connection always brings its own OAuth client.
 	ErrClient = l10n.New("clientPair", "enter both the client ID and client secret")
@@ -40,6 +53,122 @@ func S3Profile(name, region, key, secret, endpoint string, compatible bool) (Pro
 		return nil, ErrS3
 	}
 	return Profiles{name: m}, nil
+}
+
+// WebDAVProfile is an rclone webdav remote, with pass obscured as rclone
+// config stores it.
+func WebDAVProfile(name, rawURL, vendor, user, pass string) (Profiles, error) {
+	name, user, rawURL = strings.TrimSpace(name), strings.TrimSpace(user), strings.TrimSpace(rawURL)
+	if rawURL != "" && !strings.Contains(rawURL, "://") {
+		rawURL = "https://" + rawURL
+	}
+	u, err := webdavURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if !ValidName(name) || !webdavVendor(vendor) {
+		return nil, ErrConfig
+	}
+	m := map[string]string{"type": "webdav", "url": u, "vendor": vendor}
+	if user != "" {
+		m["user"] = user
+	}
+	if pass != "" {
+		if m["pass"], err = obscure.Obscure(pass); err != nil {
+			return nil, ErrIO
+		}
+	}
+	return Profiles{name: m}, nil
+}
+
+// Check connects to each account in p and lists its root, as rclone lsd
+// does, so a mistyped address or password shows before the account is saved.
+func Check(ctx context.Context, p Profiles) error {
+	ctx = Scope(ctx, randomID())
+	defer EndScope(ctx)
+	for _, values := range p {
+		r, err := connect(ctx, values["type"], "", values, nil)
+		if err != nil {
+			return err
+		}
+		f, err := r.open(ctx, r.name, "")
+		if err == nil {
+			_, err = f.List(ctx, "")
+		}
+		if err = unreachable(ctx, err); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// unreachable tells why a server did not list a folder, from the HTTP
+// status rclone's webdav backend reports or the error of the connection.
+func unreachable(ctx context.Context, err error) error {
+	var status *api.Error
+	var cert *tls.CertificateVerificationError
+	var conn *url.Error
+	switch {
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case err == nil:
+		return nil
+	case errors.As(err, &status) && (status.StatusCode == http.StatusUnauthorized || status.StatusCode == http.StatusForbidden):
+		return ErrSignIn
+	case errors.As(err, &cert):
+		return ErrCertificate
+	case errors.As(err, &conn):
+		return ErrUnreachable
+	}
+	return ErrNotWebDAV
+}
+
+// webdavURL checks a WebDAV server address and returns it without a
+// trailing slash. Credentials travel in the clear over plain HTTP, so it
+// is accepted only for a server on the local network.
+func webdavURL(raw string) (string, error) {
+	raw = strings.TrimRight(strings.TrimSpace(raw), "/")
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", ErrServer
+	}
+	if u.Scheme == "https" || u.Scheme == "http" && local(u.Hostname()) {
+		return raw, nil
+	}
+	return "", ErrServer
+}
+
+// local reports a host on this device or the local network: a loopback,
+// private or link-local address, or a multicast DNS name.
+func local(host string) bool {
+	host = strings.ToLower(host)
+	if host == "localhost" || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast()
+}
+
+// webdavVendor reports a vendor rclone's webdav backend lists, or none,
+// which rclone reads as "other".
+func webdavVendor(vendor string) bool {
+	if vendor == "" {
+		return true
+	}
+	ri, err := fs.Find("webdav")
+	if err != nil {
+		return false
+	}
+	for _, o := range ri.Options {
+		if o.Name == "vendor" {
+			return slices.ContainsFunc(o.Examples, func(e fs.OptionExample) bool { return e.Value == vendor })
+		}
+	}
+	return false
 }
 
 type DriveChoice struct{ ID, Label string }

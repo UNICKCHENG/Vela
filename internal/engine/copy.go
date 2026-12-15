@@ -40,6 +40,10 @@ func transfer(ctx context.Context, src, dst Folder, paths []string, history *Fol
 	}
 	ctx, ci := fs.AddConfig(ctx)
 	ci.PartialSuffix = PartSuffix
+	// Where rclone can compare only sizes, as with a plain WebDAV server, it
+	// would skip a planned file that kept its size. Copy them all, as
+	// --ignore-times does.
+	ci.IgnoreTimes = fs.GetModifyWindow(ctx, src.f, dst.f) == fs.ModTimeNotSupported
 	if history != nil {
 		ci.BackupDir = register(history.f)
 	}

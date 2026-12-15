@@ -151,6 +151,10 @@ func supported(m map[string]string, test bool) bool {
 			}
 		}
 		return m["access_key_id"] != "" && m["secret_access_key"] != ""
+	case "webdav":
+		// A unix socket would carry the requests past the checked url.
+		_, err := webdavURL(m["url"])
+		return err == nil && webdavVendor(m["vendor"]) && m["unix_socket"] == ""
 	}
 	return false
 }

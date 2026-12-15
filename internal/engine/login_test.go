@@ -30,7 +30,7 @@ func TestDriveLoginNeedsOwnClient(t *testing.T) {
 // Every cloud Vela offers, and the local disk and crypt layer it syncs
 // through, has its rclone backend built in.
 func TestBackendsBuiltIn(t *testing.T) {
-	for _, kind := range []string{"drive", "onedrive", "dropbox", "s3", "local", "crypt"} {
+	for _, kind := range []string{"drive", "onedrive", "dropbox", "s3", "webdav", "local", "crypt"} {
 		if _, err := fs.Find(kind); err != nil {
 			t.Error(kind, err)
 		}

@@ -44,6 +44,7 @@ make try
 | Google Drive | 先填寫[自己的電腦版應用程式憑證](https://rclone.org/drive/#making-your-own-client-id)中的 Client ID 和 Client Secret，再在瀏覽器中登入，預設連到「我的雲端硬碟」。rclone 將停用共用用戶端，新連線必須使用自己的憑證。如要使用共用雲端硬碟，可匯入現有設定。 |
 | OneDrive、Dropbox | 依照瀏覽器中的提示授權。若 OneDrive 列出多個雲端硬碟，請選取要使用的那一個。 |
 | Amazon S3、S3 相容儲存空間 | 輸入區域和存取金鑰。使用其他 S3 相容服務時，還要填寫 HTTPS 端點。新增同步時再指定儲存貯體與子檔案夾，例如 `my-bucket/photos`。 |
+| WebDAV | 輸入伺服器位址、使用者名稱和密碼，例如 Nextcloud 的 `https://cloud.example.com/remote.php/dav/files/alice`。只有區域網路內的伺服器可以使用 `http://`。服務類型請選擇伺服器使用的軟體；選「其他」時，Vela 會依大小和修改時間比較檔案。 |
 | 既有的 rclone 設定 | 選擇「輸入連線」，開啟 `rclone.conf` 並確認要匯入的連線。使用 `crypt` 時，請一併保留對應的雲端連線。Vela 會另外儲存一份設定，原始檔案不會變動。 |
 
 新增 Google 雲端硬碟連線時，預設採用「有限存取」（`drive.file`），只能存取同一個應用程式建立或獲授權存取的檔案。若看不到既有的資料夾或其中的檔案，可以選擇「完整存取」（`drive`）。這項權限可管理整個雲端硬碟，Google 可能會提示應用程式尚未通過驗證。匯入既有 rclone 連線時會保留原有權限。

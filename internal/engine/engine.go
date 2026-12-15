@@ -2,6 +2,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	_ "github.com/rclone/rclone/backend/local"
 	_ "github.com/rclone/rclone/backend/onedrive"
 	_ "github.com/rclone/rclone/backend/s3"
+	_ "github.com/rclone/rclone/backend/webdav"
 	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/fs/accounting"
 	"github.com/rclone/rclone/fs/config/configmap"
@@ -112,7 +114,8 @@ func connect(ctx context.Context, kind, base string, values map[string]string, s
 }
 
 // apiHosts holds each cloud backend's main host, the one the system's proxy
-// settings are asked about. An endpoint in the profile takes its place.
+// settings are asked about. The server a profile names, an S3 endpoint or
+// a WebDAV url, takes its place.
 var apiHosts = map[string]string{
 	"drive":    "https://www.googleapis.com",
 	"onedrive": "https://graph.microsoft.com",
@@ -123,15 +126,15 @@ var apiHosts = map[string]string{
 // withProxy has every request of a backend made with ctx, from login to
 // the last transfer, use the proxy chosen in Settings.
 func withProxy(ctx context.Context, kind string, values map[string]string) context.Context {
-	host, ok := apiHosts[kind]
-	if !ok {
-		return ctx
-	}
-	if endpoint := values["endpoint"]; endpoint != "" {
-		host = endpoint
+	host := apiHosts[kind]
+	if server := cmp.Or(values["endpoint"], values["url"]); server != "" {
+		host = server
 		if !strings.Contains(host, "://") {
 			host = "https://" + host
 		}
+	}
+	if host == "" {
+		return ctx
 	}
 	target, err := url.Parse(host)
 	if err != nil {

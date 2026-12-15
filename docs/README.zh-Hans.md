@@ -44,6 +44,7 @@ make try
 | Google Drive | 先填写[自己的桌面应用凭据](https://rclone.org/drive/#making-your-own-client-id)中的 Client ID 和 Client Secret，再在浏览器中登录，默认连接「我的云端硬盘」。rclone 正在停用共享客户端，新连接必须使用自己的凭据。共享云端硬盘可通过已有配置导入。 |
 | OneDrive、Dropbox | 在浏览器中完成授权。如果 OneDrive 列出多个云盘，选中要同步的那一个。 |
 | Amazon S3、兼容 S3 的存储 | 填写区域和访问密钥。兼容 S3 的服务还需填写 HTTPS 服务地址。添加同步时再指定桶名和子目录，例如 `my-bucket/photos`。 |
+| WebDAV | 填写服务器地址、用户名和密码，例如 Nextcloud 的 `https://cloud.example.com/remote.php/dav/files/alice`。只有局域网内的服务器可以使用 `http://`。服务类型选服务器所用的软件；选「其他」时，Vela 按大小和修改时间比较文件。 |
 | 已配置的 rclone | 点「导入连接」，打开 `rclone.conf`，核对可导入的连接。使用 `crypt` 时，配置里也要有底层网盘连接。Vela 会保存独立副本，原文件保持不变。 |
 
 Google Drive 新连接默认使用「有限访问」（`drive.file`），只能访问同一应用创建或已获授权的文件。如果已有文件夹或其中的文件不可见，可选「完整访问」（`drive`）。此权限允许管理整个云端硬盘，Google 可能会提示应用未经验证。导入已有 rclone 连接会保留原权限。

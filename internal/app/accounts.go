@@ -27,6 +27,7 @@ func (a *app) connectCloud(c *ui.Context) {
 	options = append(options,
 		cloudOption{"s3", "Amazon S3", "database"},
 		cloudOption{"other", a.tr("compatibleS3"), "cloud"},
+		cloudOption{"webdav", "WebDAV", provider("webdav")},
 		cloudOption{"import", a.tr("importConfig"), "folder-open"},
 	)
 	selected := ui.NewSignal(cloudOption{})

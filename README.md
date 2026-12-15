@@ -9,7 +9,7 @@
 
 ![Vela on macOS showing a two-way sync in progress and two completed transfers](docs/images/vela-en.png)
 
-Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/) built in. Connect Google Drive, OneDrive, Dropbox, Amazon S3 or an S3-compatible service. Each folder has its own direction, schedule and encryption settings.
+Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/) built in. Connect Google Drive, OneDrive, Dropbox, Amazon S3, an S3-compatible service or a WebDAV server. Each folder has its own direction, schedule and encryption settings.
 
 **Developer preview · macOS first · [MIT](LICENSE)**
 
@@ -42,6 +42,7 @@ Click **+** next to **Cloud storage** to add a connection.
 | Google Drive | Enter the client ID and secret of [your own desktop OAuth client](https://rclone.org/drive/#making-your-own-client-id), then sign in through your browser for My Drive. rclone is retiring its shared client, so new connections require your own. For a shared drive, import a configured remote. |
 | OneDrive or Dropbox | Sign in through your browser. If OneDrive lists several drives, choose the one you want. |
 | Amazon S3 or S3-compatible storage | Enter the region and access keys. For other S3 providers, also enter the HTTPS endpoint. Choose a path such as `my-bucket/photos` when adding the folder. |
+| WebDAV | Enter the server URL, username and password, such as `https://cloud.example.com/remote.php/dav/files/alice` for Nextcloud. Vela accepts `http://` only for a server on your local network. Choose the service type your server runs. With **Other**, Vela compares files by size and modification time. |
 | Existing rclone configuration | Choose **Import Connections**, open `rclone.conf` and review the supported remotes. Include the underlying remote for `crypt`. Vela works on its own copy. |
 
 New Google Drive connections default to **Limited access** (`drive.file`). Only files created by or shared with the same app are visible. If an existing folder or some of its files are missing, **Full access** (`drive`) lets Vela manage all files in Drive. Google may show an unverified app warning for this permission. Imported rclone connections keep their original permissions.

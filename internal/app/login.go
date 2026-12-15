@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"strconv"
 	"strings"
@@ -22,7 +23,15 @@ type loginForm struct {
 	busy   *ui.Signal[bool]
 	notice *ui.Signal[string]
 	drives *ui.Signal[*drivePrompt]
+	// waiting says what the form waits for while busy.
+	waiting string
 }
+
+// webdavVendors are the rclone webdav vendors offered, with rclone's names
+// for them. "other" comes first, as rclone's default.
+var webdavVendors = []string{"other", "nextcloud", "owncloud", "infinitescale", "fastmail", "rclone"}
+
+var vendorNames = map[string]string{"nextcloud": "Nextcloud", "owncloud": "ownCloud 10", "infinitescale": "ownCloud Infinite Scale", "fastmail": "Fastmail Files", "rclone": "rclone serve webdav"}
 
 func (a *app) newAccount(c *ui.Context, o cloudOption) {
 	ctx, cancel := context.WithCancel(a.lifetime)
@@ -37,15 +46,18 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 	}
 	name, region, endpoint := ui.NewSignal(initial), ui.NewSignal("us-east-1"), ui.NewSignal("")
 	key, secret := ui.NewSignal(""), ui.NewSignal("")
-	access := ui.NewSignal(0)
-	form := loginForm{busy: ui.NewSignal(false), notice: ui.NewSignal(""), drives: ui.NewSignal[*drivePrompt](nil)}
+	access, vendor := ui.NewSignal(0), ui.NewSignal(webdavVendors[0])
+	form := loginForm{busy: ui.NewSignal(false), notice: ui.NewSignal(""), drives: ui.NewSignal[*drivePrompt](nil), waiting: "waitingBrowser"}
 	s3 := o.kind == "s3" || o.kind == "other"
 	needsClient := func() bool {
 		return o.kind == "drive" && (strings.TrimSpace(key.Get()) == "" || secret.Get() == "")
 	}
 	submit := a.tr("signIn")
-	if s3 {
+	if s3 || o.kind == "webdav" {
 		submit = a.tr("addCloud")
+	}
+	if o.kind == "webdav" {
+		form.waiting = "checkingServer"
 	}
 	ui.Column().Style(s.Gap(9)).Disabled(form.busy).Children(func() {
 		field(a.tr("accountName"), func() { ui.TextInput(name).Style(grow) })
@@ -56,6 +68,13 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 			field(a.tr("region"), func() { ui.TextInput(region).Style(grow) })
 			field("Access Key ID", func() { ui.TextInput(key).Style(grow) })
 			field("Secret Key", func() { ui.TextInput(secret).Password(true).Style(grow) })
+		} else if o.kind == "webdav" {
+			field(a.tr("serverAddress"), func() { ui.TextInput(endpoint).Placeholder("https://dav.example.com/dav").Style(grow) })
+			field(a.tr("serviceType"), func() {
+				ui.SelectNamed(vendor, webdavVendors, func(v string) string { return cmp.Or(vendorNames[v], a.tr("otherService")) }).Style(grow)
+			})
+			field(a.tr("username"), func() { ui.TextInput(key).Style(grow) })
+			field(a.tr("serverPassword"), func() { ui.TextInput(secret).Password(true).Style(grow) })
 		} else if o.kind == "drive" {
 			field("Client ID", func() { ui.TextInput(key).Style(grow) })
 			field("Client Secret", func() { ui.TextInput(secret).Password(true).Style(grow) })
@@ -99,6 +118,15 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 					a.saveAccounts(c, profiles, "", form.notice)
 					return
 				}
+				if o.kind == "webdav" {
+					profiles, err := engine.WebDAVProfile(n, endpoint.Peek(), vendor.Peek(), k, sec)
+					if err != nil {
+						form.notice.Set(a.explain(err))
+						return
+					}
+					a.login(ctx, c, form, func() (engine.Profiles, error) { return profiles, engine.Check(ctx, profiles) })
+					return
+				}
 				opts := engine.LoginOptions{ClientID: k, ClientSecret: sec, FullDriveAccess: access.Peek() == 1}
 				a.browserLogin(ctx, c, o.kind, n, opts, form)
 			})
@@ -111,7 +139,7 @@ func (a *app) loginProgress(form loginForm) {
 		ui.Dynamic(func() {
 			prompt := form.drives.Get()
 			if prompt == nil {
-				ui.Text(a.tr("waitingBrowser")).Style(muted)
+				ui.Text(a.tr(form.waiting)).Style(muted)
 				return
 			}
 			ids := make([]string, len(prompt.choices))
@@ -138,10 +166,7 @@ func (a *app) loginProgress(form loginForm) {
 }
 
 func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name string, opts engine.LoginOptions, form loginForm) {
-	form.busy.Set(true)
-	a.jobs.Add(1)
-	go func() {
-		defer a.jobs.Done()
+	a.login(ctx, c, form, func() (engine.Profiles, error) {
 		flow, stop := context.WithTimeout(ctx, 5*time.Minute)
 		defer stop()
 		choose := func(auth context.Context, options []engine.DriveChoice) (string, error) {
@@ -158,7 +183,18 @@ func (a *app) browserLogin(ctx context.Context, c *ui.Context, kind, name string
 				return "", auth.Err()
 			}
 		}
-		entries, err := engine.Authorize(flow, kind, name, opts, choose)
+		return engine.Authorize(flow, kind, name, opts, choose)
+	})
+}
+
+// login runs connect off the UI thread while the form waits, then saves
+// the connection it returns. Closing the form cancels ctx.
+func (a *app) login(ctx context.Context, c *ui.Context, form loginForm, connect func() (engine.Profiles, error)) {
+	form.busy.Set(true)
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		entries, err := connect()
 		if ctx.Err() != nil {
 			return
 		}
