@@ -30,6 +30,9 @@ type endpoint struct {
 	root, data, backup engine.Volume
 	marker             marker
 	create             bool
+	// writer is set while a run holds Service.writer. No download into
+	// this local folder can then be in progress.
+	writer bool
 }
 
 func (m marker) valid() bool {
@@ -188,7 +191,7 @@ func writeNew(ctx context.Context, v engine.Volume, p string, b []byte) error {
 	if _, e := v.Stat(ctx, p); !errors.Is(e, missing) {
 		return engine.ErrUnsafe
 	}
-	if e := v.Put(ctx, p, bytes.NewReader(b), int64(len(b)), time.Now(), nil); e != nil {
+	if e := v.Put(ctx, p, bytes.NewReader(b), int64(len(b)), time.Now(), nil, nil); e != nil {
 		return e
 	}
 	got, e := v.Read(ctx, p, int64(len(b)))

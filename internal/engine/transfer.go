@@ -169,7 +169,11 @@ func (v Volume) CopyHistory(ctx context.Context, dst Volume, p string) error {
 	return classify(ctx, err)
 }
 
-func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, when time.Time, progress func(int64)) error {
+// Put writes p. When set, ready runs just before the new content takes
+// p's place and an error from it leaves p as it was. A local file is
+// renamed into place, so ready runs after the transfer. A backend commits
+// as the upload ends, so there ready runs before the first byte.
+func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, when time.Time, progress func(int64), ready func() error) error {
 	if e := ctx.Err(); e != nil {
 		return e
 	}
@@ -177,7 +181,12 @@ func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, whe
 	plain, _ := in.(source)
 	in = TransferReader(ctx, in, progress)
 	if v.local != "" {
-		return v.putLocal(ctx, name, in, size, when)
+		return v.putLocal(ctx, name, in, size, when, ready)
+	}
+	if ready != nil {
+		if e := ready(); e != nil {
+			return e
+		}
 	}
 	if v.contentEncrypted() {
 		var e error
@@ -217,7 +226,11 @@ func (v Volume) Put(ctx context.Context, p string, in io.Reader, size int64, whe
 	return ctx.Err()
 }
 
-func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size int64, when time.Time) error {
+// PartPrefix starts the hidden name a download writes before it renames
+// the file into place.
+const PartPrefix = ".vela-part-"
+
+func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size int64, when time.Time, ready func() error) error {
 	root, e := os.OpenRoot(v.local)
 	if e != nil {
 		return ErrIO
@@ -228,7 +241,7 @@ func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size in
 	if e = root.MkdirAll(dir, 0700); e != nil {
 		return ErrIO
 	}
-	tmp := filepath.Join(dir, ".vela-part-"+randomID())
+	tmp := filepath.Join(dir, PartPrefix+randomID())
 	f, e := root.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if e != nil {
 		return ErrIO
@@ -249,6 +262,11 @@ func (v Volume) putLocal(ctx context.Context, name string, in io.Reader, size in
 	}
 	if e = ctx.Err(); e != nil {
 		return e
+	}
+	if ready != nil {
+		if e = ready(); e != nil {
+			return e
+		}
 	}
 	return classify(ctx, root.Rename(tmp, dst))
 }

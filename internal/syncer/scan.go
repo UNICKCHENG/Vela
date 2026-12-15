@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"path"
-	"path/filepath"
+	"strings"
 
 	"vela/internal/engine"
 )
@@ -18,7 +18,13 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	if err != nil {
 		return n, errors.New("排除规则无效")
 	}
-	n.Local, err = scan(ctx, ep.local, diskRoot(t.Local), false, include)
+	// A part file left by a crashed download is never synced. Only a run
+	// that holds the writer slot knows none is live and removes it.
+	part := func(string) {}
+	if ep.writer {
+		part = func(p string) { _ = ep.local.Remove(ctx, p) }
+	}
+	n.Local, err = scan(ctx, ep.local, false, include, part)
 	if err != nil {
 		return n, err
 	}
@@ -26,7 +32,7 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 		n.Remote = Tree{}
 		return n, nil
 	}
-	n.Remote, err = scan(ctx, ep.data, "", t.Crypt == "", include)
+	n.Remote, err = scan(ctx, ep.data, t.Crypt == "", include, nil)
 	if errors.Is(err, missing) && (ep.create || t.Crypt != "" && ep.marker.Version == legacyLayout && t.Base == nil) {
 		n.Remote = Tree{}
 		err = nil
@@ -34,24 +40,20 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	return n, err
 }
 
-func fileInfo(row engine.Entry, local string) (File, error) {
-	f := File{Size: row.Size, ModTime: row.ModTime, Hashes: row.Hashes}
-	if f.Size < 0 {
+// Local files compare by size and mtime, as in rclone. Attribute, tag and
+// permission changes update only ctime and are not edits.
+func fileInfo(row engine.Entry) (File, error) {
+	if row.Size < 0 {
 		return File{}, engine.ErrUnsafe
 	}
-	if local != "" {
-		stamp, e := fileStamp(filepath.Join(local, filepath.FromSlash(row.Path)))
-		if e != nil {
-			return File{}, e
-		}
-		f.ModTime += "/" + stamp
-	}
-	return f, nil
+	return File{Size: row.Size, ModTime: row.ModTime, Hashes: row.Hashes}, nil
 }
 
-func scan(ctx context.Context, vol directory, local string, plain bool, include func(string) bool) (Tree, error) {
+// part is set only for the local side. It receives each download part
+// file, which is then left out of the tree.
+func scan(ctx context.Context, vol directory, plain bool, include func(string) bool, part func(string)) (Tree, error) {
 	tree := Tree{}
-	// Filter before opening any file for a fallback hash.
+	// Filter before the engine asks the backend about each file.
 	wanted := func(p string) bool { return !(plain && p == markerName) && path.Base(p) != ".DS_Store" && include(p) }
 	pending := []string{""}
 	for len(pending) > 0 {
@@ -66,6 +68,10 @@ func scan(ctx context.Context, vol directory, local string, plain bool, include 
 			return nil, e
 		}
 		for _, r := range rows {
+			if part != nil && !r.IsDir && strings.HasPrefix(path.Base(r.Path), engine.PartPrefix) {
+				part(r.Path)
+				continue
+			}
 			if !validPath(r.Path) {
 				return nil, engine.ErrUnsafe
 			}
@@ -76,7 +82,7 @@ func scan(ctx context.Context, vol directory, local string, plain bool, include 
 			if _, exists := tree[r.Path]; exists {
 				return nil, engine.ErrUnsafe
 			}
-			f, err := fileInfo(r, local)
+			f, err := fileInfo(r)
 			if err != nil {
 				return nil, err
 			}

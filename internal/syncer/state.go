@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"vela/internal/engine"
@@ -105,6 +106,7 @@ func New(config, home string) (*Service, error) {
 			f.Close()
 			return nil, errors.New("已保存的同步目录重叠")
 		}
+		t.Base.dropStamps()
 		if s.interrupted(t.ID) || t.State == "run" || t.State == "review" {
 			t.State = "pause"
 			t.Message = "上次任务未完成，请重新检查"
@@ -113,6 +115,19 @@ func New(config, home string) (*Service, error) {
 		s.tasks[t.ID] = &t
 	}
 	return s, nil
+}
+
+// dropStamps converts local times saved before 2026-12 as "mtime/stamp",
+// where the stamp held inode and ctime, to plain mtime. It is a no-op on
+// current data, so loading twice gives the same baseline.
+func (n *Snapshot) dropStamps() {
+	if n == nil {
+		return
+	}
+	for k, f := range n.Local {
+		f.ModTime, _, _ = strings.Cut(f.ModTime, "/")
+		n.Local[k] = f
+	}
 }
 
 func (s *Service) Close() {

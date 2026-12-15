@@ -120,7 +120,13 @@ func (t tree) Open(ctx context.Context, p string) (io.ReadCloser, error) {
 }
 
 func (t tree) Remove(context.Context, string) error { return engine.ErrUnsafe }
-func (t tree) Put(ctx context.Context, p string, r io.Reader, n int64, _ time.Time, progress func(int64)) error {
+func (t tree) Put(ctx context.Context, p string, r io.Reader, n int64, _ time.Time, progress func(int64), ready func() error) error {
+	// Mobile never replaces a file, so the check can run before writing.
+	if ready != nil {
+		if e := ready(); e != nil {
+			return e
+		}
+	}
 	f, e := t.file(ctx, p, "create")
 	if e != nil {
 		return e

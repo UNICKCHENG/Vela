@@ -40,7 +40,7 @@ func TestExistingCryptRemote(t *testing.T) {
 	if err != nil || string(data) != "local fixture" {
 		t.Fatal("cannot decrypt upload", err)
 	}
-	if err = vol.Put(t.Context(), x.Remote+"/from-cloud.txt", strings.NewReader("remote fixture"), 14, time.Now(), nil); err != nil {
+	if err = vol.Put(t.Context(), x.Remote+"/from-cloud.txt", strings.NewReader("remote fixture"), 14, time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	run(t, s, id, "", "ok")

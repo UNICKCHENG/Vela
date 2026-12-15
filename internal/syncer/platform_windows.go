@@ -1,7 +1,6 @@
 package syncer
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -72,14 +71,6 @@ func identity(root string, _ os.FileInfo) (string, error) {
 		return "", e
 	}
 	return digest([]any{st.VolumeSerialNumber, st.FileIndexHigh, st.FileIndexLow}), nil
-}
-
-func fileStamp(name string) (string, error) {
-	st, e := attrs(name)
-	if e != nil {
-		return "", e
-	}
-	return fmt.Sprintf("%d-%d-%d-%d", st.VolumeSerialNumber, st.FileIndexHigh, st.FileIndexLow, st.LastWriteTime.Nanoseconds()), nil
 }
 
 func allowedComponent(s string) bool {

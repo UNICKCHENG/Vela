@@ -37,7 +37,7 @@ func expected(tree Tree, p string) *File {
 	return nil
 }
 
-func recheck(ctx context.Context, v directory, p, local string, want *File) error {
+func recheck(ctx context.Context, v directory, p string, want *File) error {
 	row, e := v.Stat(ctx, p)
 	if errors.Is(e, missing) && want == nil {
 		return nil
@@ -48,7 +48,7 @@ func recheck(ctx context.Context, v directory, p, local string, want *File) erro
 	if want == nil {
 		return engine.ErrChanged
 	}
-	now, e := fileInfo(row, local)
+	now, e := fileInfo(row)
 	if e != nil {
 		return e
 	}
@@ -58,18 +58,17 @@ func recheck(ctx context.Context, v directory, p, local string, want *File) erro
 	return nil
 }
 
-func copyFile(ctx context.Context, src, dst directory, p string, f File, progress func(int64)) error {
+func copyFile(ctx context.Context, src, dst directory, p string, f File, progress func(int64), ready func() error) error {
 	r, e := src.Open(ctx, p)
 	if e != nil {
 		return e
 	}
 	defer r.Close()
-	stamp, _, _ := strings.Cut(f.ModTime, "/")
-	when, e := time.Parse(time.RFC3339Nano, stamp)
+	when, e := time.Parse(time.RFC3339Nano, f.ModTime)
 	if e != nil {
 		return engine.ErrChanged
 	}
-	return dst.Put(ctx, p, r, f.Size, when, progress)
+	return dst.Put(ctx, p, r, f.Size, when, progress, ready)
 }
 
 func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot, plan Plan, run string) error {
@@ -107,17 +106,20 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			src, dst = dst, src
 			from, old = old, from
 		}
-		check := func() error {
+		local := func() error {
 			if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
 				return errors.New("本地目录已替换或无法访问")
 			}
 			if e := checkParents(root, p); e != nil {
 				return e
 			}
-			if e := recheck(ctx, ep.local, p, root, op.Local); e != nil {
+			return recheck(ctx, ep.local, p, op.Local)
+		}
+		check := func() error {
+			if e := local(); e != nil {
 				return e
 			}
-			return recheck(ctx, ep.data, p, "", op.Remote)
+			return recheck(ctx, ep.data, p, op.Remote)
 		}
 		if e := check(); e != nil {
 			return e
@@ -143,12 +145,12 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			if e := s.journal(t.ID, op); e != nil {
 				return e
 			}
-			if e := recheck(ctx, bak, p, "", nil); e != nil {
+			if e := recheck(ctx, bak, p, nil); e != nil {
 				return e
 			}
 			var backupErr error
 			if dstLocal {
-				backupErr = copyFile(ctx, dst, bak, p, *old, nil)
+				backupErr = copyFile(ctx, dst, bak, p, *old, nil, nil)
 				if backupErr == nil {
 					// Both copies are on this disk.
 					backupErr = verify(ctx, dst, bak, []string{p})
@@ -200,7 +202,13 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			if from == nil {
 				return engine.ErrChanged
 			}
-			if e := copyFile(ctx, src, dst, p, *from, progress); e != nil {
+			// A download replaces the local file only if it is still as
+			// planned, so a save made during the transfer is kept.
+			var ready func() error
+			if dstLocal {
+				ready = local
+			}
+			if e := copyFile(ctx, src, dst, p, *from, progress, ready); e != nil {
 				return e
 			}
 		}

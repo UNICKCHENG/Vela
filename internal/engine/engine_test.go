@@ -75,10 +75,10 @@ func TestIsolatedCiphersAndCancel(t *testing.T) {
 	if a.cipher.EncryptFileName(name) == b.cipher.EncryptFileName(name) {
 		t.Fatal("shared key")
 	}
-	if e = b.Put(other, name, strings.NewReader("two"), 3, time.Now(), nil); e != nil {
+	if e = b.Put(other, name, strings.NewReader("two"), 3, time.Now(), nil, nil); e != nil {
 		t.Fatal(e)
 	}
-	e = a.Put(ctx, name, strings.NewReader(strings.Repeat("x", 1<<20)), 1<<20, time.Now(), func(_ int64) { cancel() })
+	e = a.Put(ctx, name, strings.NewReader(strings.Repeat("x", 1<<20)), 1<<20, time.Now(), func(_ int64) { cancel() }, nil)
 	if e == nil {
 		t.Fatal("cancel ignored")
 	}
@@ -169,7 +169,7 @@ func TestS3Loopback(t *testing.T) {
 	}
 	defer v.Close(ctx)
 	v = v.Sub("bucket/prefix")
-	if e = v.Put(ctx, "notes.txt", strings.NewReader("sample"), 6, time.Now(), nil); e != nil {
+	if e = v.Put(ctx, "notes.txt", strings.NewReader("sample"), 6, time.Now(), nil, nil); e != nil {
 		t.Fatal("put", e)
 	}
 	rows, e := v.List(ctx, "", func(string) bool { return true })

@@ -147,6 +147,7 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 		return empty, err
 	}
 	defer ep.root.Close(ctx)
+	ep.writer = true
 	p, now, err := ep.plan(ctx, t, secret)
 	if err != nil {
 		return empty, err

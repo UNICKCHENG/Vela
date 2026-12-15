@@ -169,7 +169,7 @@ func TestDamagedBlockIsNotWrongPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := strings.Repeat("block ", 1<<14)
-	if err = v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil); err != nil {
+	if err = v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
@@ -221,7 +221,7 @@ func TestUploadCheckedWithoutReadback(t *testing.T) {
 		}
 		text := strings.Repeat("upload ", 1<<14)
 		put := func() error {
-			return v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil)
+			return v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil, nil)
 		}
 		if err := put(); err != nil {
 			t.Fatal("clean upload", err)
@@ -312,7 +312,7 @@ func TestS3MultipartGetsSourceMD5(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer r.Close()
-	if err = cloud.Sub("bucket/plain").Put(ctx, "big.bin", r, int64(len(data)), time.Now(), nil); err != nil {
+	if err = cloud.Sub("bucket/plain").Put(ctx, "big.bin", r, int64(len(data)), time.Now(), nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	sum := md5.Sum(data)
