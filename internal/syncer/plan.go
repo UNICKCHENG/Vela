@@ -74,7 +74,9 @@ func same(a, b File) bool {
 	return a.ModTime == b.ModTime
 }
 
-func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
+// exists reports whether a name is stored on either side, including files
+// the rules leave out of the trees. It may be nil.
+func compare(s Spec, old *Snapshot, now Snapshot, label string, exists func(string) bool) (Plan, error) {
 	var p Plan
 	l, r := now.Local, now.Remote
 	if old == nil && s.Direction == "both" && len(l) > 0 && len(r) > 0 {
@@ -153,7 +155,7 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 			c.Size = b.Size
 		case "conflict":
 			c.Size, c.Replace = a.Size+b.Size, false
-			c.Copy = conflictCopy(k, a.ModTime, label, func(name string) bool { return taken[fold(name)] })
+			c.Copy = conflictCopy(k, a.ModTime, label, func(name string) bool { return taken[fold(name)] || exists != nil && exists(name) })
 		}
 		p.Changes = append(p.Changes, c)
 		if strings.HasPrefix(op, "remove") {

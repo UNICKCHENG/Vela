@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,7 +212,11 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	}
 	// Each transfer was checked against the backend's size and stored hash
 	// as it ran. Only the planned paths may have changed since the plan.
-	if !consistent(now, after, p) {
+	include, err := rules(t.Exclude)
+	if err != nil {
+		return p, err
+	}
+	if !consistent(now, after, p, include) {
 		return p, errChanged
 	}
 	if ctx.Err() != nil {
@@ -221,7 +226,9 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	return p, nil
 }
 
-func consistent(before, after Snapshot, p Plan) bool {
+// A conflict copy the rules exclude stays on this device, so neither
+// snapshot lists it.
+func consistent(before, after Snapshot, p Plan, include func(string) bool) bool {
 	// Only accept changes to the exact destination paths that were in the plan.
 	for _, x := range p.Changes {
 		switch x.Action {
@@ -239,13 +246,19 @@ func consistent(before, after Snapshot, p Plan) bool {
 			before.Local[x.Path] = v
 		case "conflict":
 			got, ok := after.Local[x.Path]
-			mine, okLocal := after.Local[x.Copy]
-			sent, okRemote := after.Remote[x.Copy]
-			size := before.Local[x.Path].Size
-			if !ok || got.Size != before.Remote[x.Path].Size || !okLocal || !okRemote || mine.Size != size || sent.Size != size {
+			if !ok || got.Size != before.Remote[x.Path].Size {
 				return false
 			}
-			before.Local[x.Path], before.Local[x.Copy], before.Remote[x.Copy] = got, mine, sent
+			if include(x.Copy) {
+				mine, okLocal := after.Local[x.Copy]
+				sent, okRemote := after.Remote[x.Copy]
+				size := before.Local[x.Path].Size
+				if !okLocal || !okRemote || mine.Size != size || sent.Size != size {
+					return false
+				}
+				before.Local[x.Copy], before.Remote[x.Copy] = mine, sent
+			}
+			before.Local[x.Path] = got
 		case "removeLocal":
 			delete(before.Local, x.Path)
 		case "removeRemote":
@@ -276,7 +289,17 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
 		base = &Snapshot{}
 	}
-	p, err = compare(t.Spec, base, now, label)
+	root := diskRoot(t.Local)
+	exists := func(name string) bool {
+		if root != "" {
+			if _, e := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); !errors.Is(e, fs.ErrNotExist) {
+				return true
+			}
+		}
+		_, e := ep.data.Stat(ctx, name)
+		return !errors.Is(e, missing)
+	}
+	p, err = compare(t.Spec, base, now, label, exists)
 	if err != nil {
 		return Plan{}, now, err
 	}

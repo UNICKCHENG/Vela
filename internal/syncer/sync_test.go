@@ -248,10 +248,10 @@ func TestGuards(t *testing.T) {
 	}
 	x := Spec{Direction: "both"}
 	m := Tree{"a": File{Size: 1}}
-	if _, e := compare(x, nil, Snapshot{Local: m, Remote: m}, "conflict"); e == nil {
+	if _, e := compare(x, nil, Snapshot{Local: m, Remote: m}, "conflict", nil); e == nil {
 		t.Fatal("unsafe merge")
 	}
-	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Local: Tree{}, Remote: m}, "conflict"); e == nil {
+	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Local: Tree{}, Remote: m}, "conflict", nil); e == nil {
 		t.Fatal("empty mirror")
 	}
 }

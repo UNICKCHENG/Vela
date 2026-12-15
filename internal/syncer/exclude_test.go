@@ -5,6 +5,37 @@ import (
 	"testing"
 )
 
+// A file the rules exclude can hold the name a conflict copy would get.
+// The copy takes the next free name and the folder keeps syncing.
+func TestConflictCopySkipsExcludedName(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Exclude = "notes (conflict 2026-12-01 093000).txt"
+	id := synced(t, s, x, "notes.txt")
+	write(t, x.Local+"/notes (conflict 2026-12-01 093000).txt", "unrelated")
+	editBoth(t, x, r, "notes.txt", "mine", "theirs")
+	run(t, s, id, "", "ok")
+	both(t, x, r, map[string]string{"notes.txt": "theirs", "notes (conflict 2026-12-01 093000 2).txt": "mine"})
+	if got := read(t, x.Local+"/notes (conflict 2026-12-01 093000).txt"); got != "unrelated" {
+		t.Fatalf("excluded file now holds %q", got)
+	}
+}
+
+// Rules that exclude conflict copies keep the copy on this Mac only.
+func TestExcludedConflictCopyStaysLocal(t *testing.T) {
+	s, x, r := fixture(t)
+	x.Exclude = "*(conflict*"
+	id := synced(t, s, x, "notes.txt")
+	editBoth(t, x, r, "notes.txt", "mine", "theirs")
+	run(t, s, id, "", "ok")
+	both(t, x, r, map[string]string{"notes.txt": "theirs"})
+	if got := read(t, x.Local+"/notes (conflict 2026-12-01 093000).txt"); got != "mine" {
+		t.Fatalf("local copy holds %q", got)
+	}
+	if _, err := os.Stat(r + "/notes (conflict 2026-12-01 093000).txt"); !os.IsNotExist(err) {
+		t.Fatal("an excluded copy was uploaded")
+	}
+}
+
 // Files macOS and office apps write next to documents never sync, on
 // either side, and are not reported as skipped.
 func TestSystemFilesAreIgnored(t *testing.T) {

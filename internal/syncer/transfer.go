@@ -74,6 +74,10 @@ func copyFile(ctx context.Context, src, dst directory, p string, f File, progres
 
 func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot, plan Plan, run string) error {
 	root := diskRoot(t.Local)
+	include, err := rules(t.Exclude)
+	if err != nil {
+		return err
+	}
 	var done int64
 	last := time.Now()
 	progress := func(delta int64) {
@@ -128,8 +132,8 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 		}
 		if change.Action == "conflict" {
 			// Keep both versions and replace nothing: move the local file
-			// aside, upload it as a new file, then download the cloud file
-			// to the free path. A run that stops between these steps leaves
+			// aside, upload it as a new file unless the rules exclude its
+			// name, then download the cloud file to the free path. A run that stops between these steps leaves
 			// a deletion against a change plus a new file, which the next
 			// plan finishes.
 			if e := s.journal(t.ID, op); e != nil {
@@ -138,11 +142,13 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			if e := renameNew(root, p, change.Copy); e != nil {
 				return e
 			}
-			if e := recheck(ctx, ep.data, change.Copy, nil); e != nil {
-				return e
-			}
-			if e := copyFile(ctx, ep.local, ep.data, change.Copy, *op.Local, progress, nil); e != nil {
-				return e
+			if include(change.Copy) {
+				if e := recheck(ctx, ep.data, change.Copy, nil); e != nil {
+					return e
+				}
+				if e := copyFile(ctx, ep.local, ep.data, change.Copy, *op.Local, progress, nil); e != nil {
+					return e
+				}
 			}
 			if e := copyFile(ctx, ep.data, ep.local, p, *op.Remote, progress, func() error { return localIs(nil) }); e != nil {
 				return e
