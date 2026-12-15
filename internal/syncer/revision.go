@@ -93,7 +93,7 @@ func (s *Service) PreviewEdit(ctx context.Context, id string, spec Spec, passwor
 		return nil, err
 	}
 	defer ep.root.Close(ctx)
-	r.plan, _, err = ep.plan(ctx, &r.next, r.secret)
+	r.plan, _, err = ep.plan(ctx, &r.next, r.secret, s.conflictLabel())
 	if err != nil {
 		return nil, err
 	}
@@ -106,9 +106,6 @@ func (s *Service) ApplyEdit(r *Revision) error {
 	defer s.mu.Unlock()
 	if s.tasks[id] != r.original || s.cancel[id] != nil || r.original.Status != r.before {
 		return busy
-	}
-	if len(r.plan.Conflicts) > 0 {
-		return review
 	}
 	if err := s.checkRoots(r.next.Spec, id); err != nil {
 		return err

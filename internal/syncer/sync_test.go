@@ -101,12 +101,81 @@ func TestBidirectional(t *testing.T) {
 	if err := os.Remove(x.Local + "/a"); err != nil {
 		t.Fatal(err)
 	}
-	run(t, s, id, "", "review")
-	stale := s.Plan(id).Digest
-	write(t, r+"/a", "new")
-	run(t, s, id, stale, "review")
-	if len(s.Plan(id).Conflicts) != 1 || read(t, r+"/a") != "new" {
-		t.Fatal("conflict")
+	run(t, s, id, "", "ok")
+	if _, err := os.Stat(r + "/a"); !os.IsNotExist(err) {
+		t.Fatal("deletion")
+	}
+}
+
+func remove(t *testing.T, names ...string) {
+	t.Helper()
+	for _, p := range names {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// history returns the saved versions of name from both history folders.
+func history(t *testing.T, x Spec, id, name string) []string {
+	t.Helper()
+	cloud, _ := filepath.Glob(filepath.Join(filepath.Dir(x.Local), "cloud", ".vela-history", "*", "*", name))
+	local, _ := filepath.Glob(filepath.Join(filepath.Dir(x.Local), ".vela-history", id, "*", name))
+	var out []string
+	for _, f := range append(cloud, local...) {
+		out = append(out, read(t, f))
+	}
+	return out
+}
+
+// A deletion syncs without review, and the other side's copy moves to its
+// history folder. Removing more than half of one side's files waits for
+// review, as rclone bisync's --max-delete default does.
+func TestDeletionsSyncIntoHistory(t *testing.T) {
+	for _, mirror := range []bool{false, true} {
+		t.Run(map[bool]string{false: "both", true: "mirror"}[mirror], func(t *testing.T) {
+			s, x, r := fixture(t)
+			if mirror {
+				x.Direction, x.Mirror = "up", true
+			}
+			for _, name := range []string{"a", "b", "c", "d", "e", "f"} {
+				write(t, x.Local+"/"+name, "v-"+name)
+			}
+			id := add(t, s, x, "")
+			run(t, s, id, "", "review")
+			run(t, s, id, s.Plan(id).Digest, "ok")
+			remove(t, x.Local+"/a")
+			run(t, s, id, "", "ok")
+			if _, err := os.Stat(r + "/a"); !os.IsNotExist(err) {
+				t.Fatal("deletion not synced")
+			}
+			if got := history(t, x, id, "a"); len(got) != 1 || got[0] != "v-a" {
+				t.Fatal("deleted file not in history", got)
+			}
+			if !mirror {
+				remove(t, r+"/b")
+				run(t, s, id, "", "ok")
+				if _, err := os.Stat(x.Local + "/b"); !os.IsNotExist(err) {
+					t.Fatal("cloud deletion not synced")
+				}
+				if got := history(t, x, id, "b"); len(got) != 1 || got[0] != "v-b" {
+					t.Fatal("deleted file not in local history", got)
+				}
+			} else {
+				remove(t, x.Local+"/b")
+				run(t, s, id, "", "ok")
+			}
+			// Three of the four files left.
+			remove(t, x.Local+"/c", x.Local+"/d", x.Local+"/e")
+			run(t, s, id, "", "review")
+			if p := s.Plan(id); !p.Risk || len(p.Changes) != 3 || read(t, r+"/c") != "v-c" {
+				t.Fatal("mass deletion did not wait", p)
+			}
+			run(t, s, id, s.Plan(id).Digest, "ok")
+			if got := history(t, x, id, "e"); len(got) != 1 || read(t, r+"/f") != "v-f" {
+				t.Fatal("reviewed deletion", got)
+			}
+		})
 	}
 }
 
@@ -174,10 +243,10 @@ func TestGuards(t *testing.T) {
 	}
 	x := Spec{Direction: "both"}
 	m := Tree{"a": File{Size: 1}}
-	if _, e := compare(x, nil, Snapshot{m, m}); e == nil {
+	if _, e := compare(x, nil, Snapshot{m, m}, "conflict"); e == nil {
 		t.Fatal("unsafe merge")
 	}
-	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Tree{}, m}); e == nil {
+	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Tree{}, m}, "conflict"); e == nil {
 		t.Fatal("empty mirror")
 	}
 }
@@ -199,7 +268,7 @@ func TestResumeFirstVerifiedSubset(t *testing.T) {
 	write(t, r+"/a", "content")
 	run(t, s, id, "", "review")
 	p := s.Plan(id)
-	if len(p.Conflicts) != 0 || len(p.Changes) != 1 || p.Changes[0].Path != "b" {
+	if len(p.Changes) != 1 || p.Changes[0].Path != "b" {
 		t.Fatal(p)
 	}
 	run(t, s, id, p.Digest, "ok")
@@ -359,8 +428,8 @@ func TestContentEncryptionAndReinstall(t *testing.T) {
 	if err = os.Remove(blocked); err != nil {
 		t.Fatal(err)
 	}
-	run(t, fresh, id, "", "review")
-	run(t, fresh, id, fresh.Plan(id).Digest, "ok")
+	// The retry plans from the files it finds and needs no new review.
+	run(t, fresh, id, "", "ok")
 	files, _ := filepath.Glob(filepath.Dir(r) + "/.vela-history/" + fresh.tasks[id].Marker.ID + "/*/notes/project.txt.bin")
 	if len(files) != 1 || strings.Contains(read(t, files[0]), "private document") {
 		t.Fatal("missing encrypted backup")

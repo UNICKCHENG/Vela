@@ -10,7 +10,9 @@ import (
 	"vela/internal/engine"
 )
 
-func TestInterruptedOperationRequiresNewReview(t *testing.T) {
+// A journal left by a stopped run does not need a new review. The next run
+// plans from the files it finds and clears the journal when it succeeds.
+func TestInterruptedRunConverges(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/one", "first")
 	id := add(t, s, x, "")
@@ -21,18 +23,9 @@ func TestInterruptedOperationRequiresNewReview(t *testing.T) {
 	if err := s.journal(id, op); err != nil {
 		t.Fatal(err)
 	}
-	run(t, s, id, "", "review")
-	first := s.Plan(id).Digest
-	write(t, r+"/one", "different")
-	run(t, s, id, first, "review")
-	if len(s.Plan(id).Conflicts) != 1 || !s.interrupted(id) || read(t, r+"/one") != "different" {
-		t.Fatal("unreviewed overwrite")
-	}
-	write(t, r+"/one", "next")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
-	if s.interrupted(id) {
-		t.Fatal("stale journal")
+	run(t, s, id, "", "ok")
+	if read(t, r+"/one") != "next" || s.interrupted(id) {
+		t.Fatal("did not finish the interrupted change")
 	}
 }
 
@@ -192,9 +185,16 @@ func TestRestartDuringVerification(t *testing.T) {
 	if fresh.Statuses()[0].State != "pause" {
 		t.Fatal("unexpected restart")
 	}
-	run(t, fresh, id, "", "review")
-	if digest(fresh.tasks[id].Base) != base || len(fresh.Plan(id).Conflicts) != 1 || read(t, r+"/note") != "incomplete" {
-		t.Fatal("incomplete operation was accepted")
+	// Both sides changed since the last verified run, so both versions stay.
+	run(t, fresh, id, "", "ok")
+	if digest(fresh.tasks[id].Base) == base || read(t, x.Local+"/note") != "incomplete" || read(t, r+"/note") != "incomplete" {
+		t.Fatal("cloud version not kept")
+	}
+	for _, dir := range []string{x.Local, r} {
+		kept, _ := filepath.Glob(dir + "/note (conflict *)")
+		if len(kept) != 1 || read(t, kept[0]) != "new" {
+			t.Fatal("local version not kept in", dir)
+		}
 	}
 }
 

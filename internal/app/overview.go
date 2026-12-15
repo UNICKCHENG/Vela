@@ -21,6 +21,7 @@ func (a *app) view() {
 		c.Root().Style(s.Background(s.Transparent))
 	}
 	if a.core != nil {
+		ui.Watch(func() string { a.lang.Get(); return a.tr("conflictCopy") }, func(label, _ string) { a.core.SetConflictLabel(label) })
 		a.core.OnChange(func() { c.Post(a.refresh) })
 		ui.OnCleanup(func() { a.core.OnChange(nil) })
 		c.After(time.Millisecond, func() { a.refresh(); a.load(c) })

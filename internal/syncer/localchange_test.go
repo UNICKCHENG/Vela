@@ -35,17 +35,6 @@ func TestMetadataOnlyChangeIsNotAChange(t *testing.T) {
 	run(t, s, id, "", "ok")
 }
 
-func changeCount(s *Service) (n int) {
-	for _, st := range s.Statuses() {
-		if st.Activity != nil {
-			for _, c := range st.Activity.Days {
-				n += c
-			}
-		}
-	}
-	return n
-}
-
 // Earlier versions stored "mtime/inode-ctime" for local files. An upgrade
 // must not make every file look edited.
 func TestUpgradedBaselineHasNoChanges(t *testing.T) {
@@ -79,10 +68,9 @@ func TestUpgradedBaselineHasNoChanges(t *testing.T) {
 	}
 	write(t, file, string(b))
 	fresh := restartWithKeys(t, s, &testKeys{}, id)
-	before := changeCount(fresh)
 	run(t, fresh, id, "", "ok")
-	if changeCount(fresh) != before {
-		t.Fatal("upgrade re-transferred unchanged files")
+	if got := fresh.History()[0].Message; got != "已校验 0 项变更" {
+		t.Fatal("upgrade re-transferred unchanged files", got)
 	}
 	if _, err := os.Stat(filepath.Dir(r) + "/.vela-history"); !os.IsNotExist(err) {
 		t.Fatal("upgrade replaced cloud files")

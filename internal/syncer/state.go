@@ -21,7 +21,6 @@ type Status struct {
 	ID, State, Message   string
 	Done, Total, Updated int64
 	Locked               bool
-	Activity             *Activity `json:",omitempty"`
 }
 
 type Event struct {
@@ -35,6 +34,11 @@ type Task struct {
 	Marker  marker
 	LocalID string
 	Base    *Snapshot
+	// Attempted is when the last run ended, in Unix seconds. Failures
+	// counts the runs since then that ended in an error, back to the last
+	// one that did not. Together they set when an error is retried.
+	Attempted int64 `json:",omitempty"`
+	Failures  int   `json:",omitempty"`
 }
 
 type Service struct {
@@ -54,6 +58,8 @@ type Service struct {
 	notify     func()
 	reschedule chan struct{}
 	writer     chan struct{}
+	// label names conflict copies, as "report (conflict 2026-12-01 093000).txt".
+	label string
 }
 
 func randomID() string {
@@ -63,7 +69,7 @@ func randomID() string {
 }
 
 func New(config, home string) (*Service, error) {
-	s := &Service{home: home, c: client{&engine.Accounts{File: config}}, writer: make(chan struct{}, 1), tasks: map[string]*Task{}, secrets: map[string]string{}, pending: map[string]Plan{}, cancel: map[string]context.CancelFunc{}, quit: make(chan struct{})}
+	s := &Service{home: home, c: client{&engine.Accounts{File: config}}, writer: make(chan struct{}, 1), tasks: map[string]*Task{}, secrets: map[string]string{}, pending: map[string]Plan{}, cancel: map[string]context.CancelFunc{}, quit: make(chan struct{}), label: "conflict"}
 	if err := os.MkdirAll(home, 0700); err != nil {
 		return nil, err
 	}
@@ -128,6 +134,24 @@ func (n *Snapshot) dropStamps() {
 		f.ModTime, _, _ = strings.Cut(f.ModTime, "/")
 		n.Local[k] = f
 	}
+}
+
+// SetConflictLabel sets the word that names conflict copies, in the
+// language the app is shown in. A label that cannot be part of a file name
+// is ignored.
+func (s *Service) SetConflictLabel(label string) {
+	if label == "" || strings.Contains(label, "/") || !validPath(label) {
+		return
+	}
+	s.mu.Lock()
+	s.label = label
+	s.mu.Unlock()
+}
+
+func (s *Service) conflictLabel() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.label
 }
 
 func (s *Service) Close() {

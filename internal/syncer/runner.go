@@ -37,7 +37,7 @@ func (s *Service) startLocked(id, secret, approval string) error {
 	if t.Crypt != "" && s.secrets[id] == "" {
 		return errors.New("请先解锁加密目录")
 	}
-	if p := s.pending[id]; approval != "" && (p.Digest != approval || len(p.Conflicts) > 0) {
+	if p := s.pending[id]; approval != "" && p.Digest != approval {
 		return review
 	}
 	delete(s.pending, id)
@@ -82,6 +82,7 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 	defer s.mu.Unlock()
 	s.cancel[t.ID]()
 	delete(s.cancel, t.ID)
+	t.Attempted = time.Now().Unix()
 	t.State = "ok"
 	t.Message = "校验完成"
 	t.Done = t.Total
@@ -102,15 +103,18 @@ func (s *Service) worker(ctx context.Context, t Task, secret, approval string) {
 			t.Locked = true
 		}
 	} else {
-		finished := time.Now()
-		t.Updated = finished.Unix()
-		t.recordChanges(finished, len(p.Changes))
+		t.Updated = time.Now().Unix()
 		if keyFailed {
 			t.Message = "同步已完成，但未能将密码保存到钥匙串。"
 		}
 		if t.Frequency == "仅执行一次" {
 			t.State = "pause"
 		}
+	}
+	if t.State == "error" {
+		t.Failures++
+	} else {
+		t.Failures = 0
 	}
 	if t.State != "review" {
 		msg := t.Message
@@ -141,19 +145,20 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	var empty Plan
 	run := time.Now().Format("20060102-150405") + "-" + randomID()[:12]
 	ctx = engine.Scope(ctx, run)
-	interrupted := s.interrupted(t.ID)
 	ep, err := s.c.open(ctx, t.Spec, secret, t.Marker)
 	if err != nil {
 		return empty, err
 	}
 	defer ep.root.Close(ctx)
 	ep.writer = true
-	p, now, err := ep.plan(ctx, t, secret)
+	p, now, err := ep.plan(ctx, t, secret, s.conflictLabel())
 	if err != nil {
 		return empty, err
 	}
-	// Every first transfer, removal or unexpected overwrite requires a matching fresh plan.
-	if len(p.Conflicts) > 0 || ((Mobile || interrupted || t.Base == nil || p.Risk || approval != "") && p.Digest != approval) {
+	// A first run, a mass removal or an unexpected overwrite requires a
+	// matching fresh plan. A run after a stopped one plans from the files
+	// it finds, so the journal it left needs no review.
+	if (Mobile || t.Base == nil || p.Risk || approval != "") && p.Digest != approval {
 		return p, review
 	}
 	if ep.create {
@@ -228,6 +233,15 @@ func consistent(before, after Snapshot, p Plan) bool {
 				return false
 			}
 			before.Local[x.Path] = v
+		case "conflict":
+			got, ok := after.Local[x.Path]
+			mine, okLocal := after.Local[x.Copy]
+			sent, okRemote := after.Remote[x.Copy]
+			size := before.Local[x.Path].Size
+			if !ok || got.Size != before.Remote[x.Path].Size || !okLocal || !okRemote || mine.Size != size || sent.Size != size {
+				return false
+			}
+			before.Local[x.Path], before.Local[x.Copy], before.Remote[x.Copy] = got, mine, sent
 		case "removeLocal":
 			delete(before.Local, x.Path)
 		case "removeRemote":
@@ -237,7 +251,7 @@ func consistent(before, after Snapshot, p Plan) bool {
 	return digest(before) == digest(after)
 }
 
-func (ep endpoint) plan(ctx context.Context, t *Task, secret string) (p Plan, now Snapshot, err error) {
+func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p Plan, now Snapshot, err error) {
 	if t.Crypt != "" && ep.create && len([]rune(secret)) < 12 {
 		return Plan{}, now, errors.New("新密码至少需要 12 个字符")
 	}
@@ -258,7 +272,7 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret string) (p Plan, no
 	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
 		base = &Snapshot{}
 	}
-	p, err = compare(t.Spec, base, now)
+	p, err = compare(t.Spec, base, now, label)
 	if err != nil {
 		return Plan{}, now, err
 	}
@@ -279,23 +293,22 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret string) (p Plan, no
 		}
 		p.Changes = additions
 	}
-	if len(p.Conflicts) > 0 {
-		identical := true
-		for _, name := range p.Conflicts {
-			x, l := now.Local[name]
-			y, r := now.Remote[name]
-			if !l || !r || x.Size != y.Size {
-				identical = false
-				break
+	// Content that is the same on both sides is recorded, not copied.
+	changes := p.Changes[:0]
+	for _, x := range p.Changes {
+		if x.Action == "conflict" && now.Local[x.Path].Size == now.Remote[x.Path].Size {
+			e := verify(ctx, ep.local, ep.data, []string{x.Path})
+			if e == nil {
+				p.Total -= x.Size
+				continue
+			}
+			if !errors.Is(e, engine.ErrChanged) {
+				return Plan{}, now, e
 			}
 		}
-		if identical {
-			checkErr := verify(ctx, ep.local, ep.data, p.Conflicts)
-			if checkErr == nil {
-				p.Conflicts = nil
-			}
-		}
+		changes = append(changes, x)
 	}
+	p.Changes = changes
 	p.Digest = digest([]any{p.Digest, ep.marker, ep.create})
 	return p, now, nil
 }

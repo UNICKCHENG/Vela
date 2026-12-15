@@ -214,10 +214,10 @@ func (a *app) sheet(kind string, panel ui.Element) {
 func (a *app) review(t syncer.Status) {
 	plan := a.core.Plan(t.ID)
 	start := func(digest string) { a.close(); a.report(a.core.Start(t.ID, "", digest)) }
-	a.reviewPlan(t, plan, func() { start(plan.Digest) }, func() { start("") }, a.close)
+	a.reviewPlan(t, plan, func() { start(plan.Digest) }, a.close)
 }
 
-func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, recheck, cancel func()) {
+func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, cancel func()) {
 	encryption := a.tr("plainCloud")
 	if a.isCrypt(t.Cloud) {
 		encryption = a.tr("cryptRemote")
@@ -241,43 +241,30 @@ func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, recheck, ca
 			ui.Text(v).Style(muted, s.MaxLines(2)).Tooltip(v)
 		}
 	})
-	conflict := len(plan.Conflicts) > 0
-	if conflict {
-		ui.Text(a.tr("conflicts")).Style(s.TextColor(orange))
-	} else {
-		ui.Text(a.msg("changes", map[string]any{"count": len(plan.Changes), "size": a.size(plan.Total)}))
-		if plan.Risk {
-			ui.Text(a.tr("risk")).Style(s.TextColor(orange))
+	ui.Text(a.msg("changes", map[string]any{"count": len(plan.Changes), "size": a.size(plan.Total)}))
+	if plan.Risk {
+		ui.Text(a.tr("risk")).Style(s.TextColor(orange))
+	}
+	listHeight := min(196, max(52, 12+len(plan.Changes)*32))
+	ui.List(plan.Changes, func(x syncer.Change) string { return x.Path }, func(x syncer.Change, _ ui.ListRow) {
+		label := map[string]string{"up": a.tr("upload"), "down": a.tr("download"), "removeLocal": a.tr("moveLocal"), "removeRemote": a.tr("moveRemote"), "conflict": a.tr("keepBoth")}[x.Action]
+		if x.Replace {
+			label = map[string]string{"up": a.tr("replaceRemote"), "down": a.tr("replaceLocal")}[x.Action]
 		}
-	}
-	listHeight := min(196, max(52, 12+max(len(plan.Conflicts), len(plan.Changes))*32))
-	if conflict {
-		ui.List(plan.Conflicts, func(v string) string { return v }, func(v string, _ ui.ListRow) { ui.Text(v).Style(compact).Tooltip(v) }).RowHeight(30).Style(s.Height(listHeight))
-	} else {
-		ui.List(plan.Changes, func(x syncer.Change) string { return x.Path }, func(x syncer.Change, _ ui.ListRow) {
-			label := map[string]string{"up": a.tr("upload"), "down": a.tr("download"), "removeLocal": a.tr("moveLocal"), "removeRemote": a.tr("moveRemote")}[x.Action]
-			if x.Replace {
-				label = map[string]string{"up": a.tr("replaceRemote"), "down": a.tr("replaceLocal")}[x.Action]
+		ui.Row().Style(row, s.Height(30)).Children(func() {
+			color := s.Palette.TextMuted
+			if x.Replace || x.Action != "up" && x.Action != "down" {
+				color = orange
 			}
-			ui.Row().Style(row, s.Height(30)).Children(func() {
-				color := s.Palette.TextMuted
-				if x.Replace || strings.HasPrefix(x.Action, "remove") {
-					color = orange
-				}
-				ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.Width(126), compact).Tooltip(label)
-				ui.Text(x.Path).Style(grow, compact).Tooltip(x.Path)
-				ui.Text(a.size(x.Size)).Style(muted)
-			})
-		}).RowHeight(32).Style(s.Height(listHeight))
-	}
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.Width(126), compact).Tooltip(label)
+			ui.Text(x.Path).Style(grow, compact).Tooltip(x.Path)
+			ui.Text(a.size(x.Size)).Style(muted)
+		})
+	}).RowHeight(32).Style(s.Height(listHeight))
 	ui.Row().Style(row, s.Padding(8, 0, 0, 0)).Children(func() {
 		ui.Spacer()
 		ui.Button(a.tr("cancel")).OnClick(cancel)
-		if conflict {
-			ui.PrimaryButton(a.tr("recheck")).OnClick(recheck)
-		} else {
-			ui.PrimaryButton(a.tr("confirm")).OnClick(confirm)
-		}
+		ui.PrimaryButton(a.tr("confirm")).OnClick(confirm)
 	})
 }
 

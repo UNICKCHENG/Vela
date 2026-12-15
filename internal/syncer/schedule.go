@@ -88,14 +88,22 @@ func (s *Service) runDue(now time.Time) time.Time {
 	defer s.mu.Unlock()
 	var next time.Time
 	for _, t := range s.tasks {
-		if t.State != "ok" || t.Locked {
-			continue
-		}
 		d := interval(t.Frequency)
-		if d == 0 {
+		if t.Locked || d == 0 {
 			continue
 		}
-		due := time.Unix(t.Updated, 0).Add(d)
+		var due time.Time
+		switch t.State {
+		case "ok":
+			due = time.Unix(t.Updated, 0).Add(d)
+		case "error":
+			// Retry from the last attempt after 1, 2, 4... minutes, at
+			// most the folder's interval, as rclone bisync --resilient
+			// lets the next scheduled run retry.
+			due = time.Unix(t.Attempted, 0).Add(min(d, time.Minute<<min(max(t.Failures-1, 0), 20)))
+		default:
+			continue
+		}
 		if !due.After(now) {
 			_ = s.startLocked(t.ID, "", "")
 		} else if next.IsZero() || due.Before(next) {

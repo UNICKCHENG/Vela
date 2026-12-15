@@ -171,7 +171,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 					a.navigate("home")
 				}
 				a.report(err)
-			}, back, back)
+			}, back)
 			return
 		}
 		if edit != nil {

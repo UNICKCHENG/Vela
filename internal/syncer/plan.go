@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/text/unicode/norm"
 )
@@ -27,18 +29,22 @@ type File struct {
 
 type Tree map[string]File
 type Snapshot struct{ Local, Remote Tree }
+
+// Change is one step of a plan. A "conflict" keeps both versions: the
+// local file moves to Copy and is uploaded, then the cloud file is
+// downloaded to Path. Its Size counts both transfers.
 type Change struct {
 	Path, Action string
 	Size         int64
 	Replace      bool
+	Copy         string `json:",omitempty"`
 }
 
 type Plan struct {
-	Changes   []Change
-	Conflicts []string
-	Digest    string
-	Total     int64
-	Risk      bool
+	Changes []Change
+	Digest  string
+	Total   int64
+	Risk    bool
 }
 
 func digest(v any) string {
@@ -61,7 +67,7 @@ func same(a, b File) bool {
 	return a.ModTime == b.ModTime
 }
 
-func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
+func compare(s Spec, old *Snapshot, now Snapshot, label string) (Plan, error) {
 	var p Plan
 	l, r := now.Local, now.Remote
 	if old == nil && s.Direction == "both" && len(l) > 0 && len(r) > 0 {
@@ -70,6 +76,7 @@ func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
 	if s.Direction == "up" && len(l) == 0 && len(r) > 0 || s.Direction == "down" && len(r) == 0 && len(l) > 0 {
 		return p, errors.New("源目录为空，已停止以保护目标文件")
 	}
+	removed := map[string]int{}
 	keys := map[string]bool{}
 	folded := map[string]string{}
 	for _, side := range []Tree{l, r} {
@@ -79,7 +86,7 @@ func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
 			}
 			keys[k] = true
 			for a := k; a != "."; a = path.Dir(a) {
-				lower := strings.ToLower(norm.NFC.String(a))
+				lower := fold(a)
 				if prev, ok := folded[lower]; ok && prev != a {
 					return p, errors.New("存在仅大小写不同的路径，已停止")
 				}
@@ -120,17 +127,19 @@ func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
 				op = "removeLocal"
 			}
 		case "both":
+			// As in rclone bisync, a changed file wins over a deletion and
+			// a file deleted on both sides needs nothing.
 			switch {
-			case lc && rc:
-				p.Conflicts = append(p.Conflicts, k)
-			case lc && x:
+			case x && y && lc && rc:
+				op = "conflict"
+			case x && lc:
 				op = "up"
-			case rc && y:
+			case y && rc:
 				op = "down"
-			case lc:
-				op = "removeRemote"
-			case rc:
+			case x:
 				op = "removeLocal"
+			case y:
+				op = "removeRemote"
 			}
 		default:
 			return p, errors.New("无效的同步方向")
@@ -138,19 +147,28 @@ func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
 		if op == "" {
 			continue
 		}
-		n := a.Size
-		if op == "down" || op == "removeRemote" {
-			n = b.Size
+		c := Change{Path: k, Action: op, Size: a.Size, Replace: x && y}
+		switch op {
+		case "down", "removeRemote":
+			c.Size = b.Size
+		case "conflict":
+			c.Size, c.Replace = a.Size+b.Size, false
+			c.Copy = conflictCopy(k, a.ModTime, label, func(name string) bool { _, taken := folded[fold(name)]; return taken })
 		}
-		p.Changes = append(p.Changes, Change{k, op, n, x && y})
+		p.Changes = append(p.Changes, c)
 		if strings.HasPrefix(op, "remove") {
-			p.Risk = true
+			removed[op]++
 		} else {
-			p.Total += n
+			p.Total += c.Size
 		}
-		if x && y && (old == nil || s.Direction == "up" && rc || s.Direction == "down" && lc) {
+		if c.Replace && (old == nil || s.Direction == "up" && rc || s.Direction == "down" && lc) {
 			p.Risk = true
 		}
+	}
+	// Removed files move to history. As with rclone bisync's --max-delete
+	// default, removing more than half of one side's files waits for review.
+	if removed["removeRemote"]*2 > len(r) || removed["removeLocal"]*2 > len(l) {
+		p.Risk = true
 	}
 	slices.SortFunc(p.Changes, func(a, b Change) int {
 		// Finish non-destructive transfers first.
@@ -163,9 +181,34 @@ func compare(s Spec, old *Snapshot, now Snapshot) (Plan, error) {
 		}
 		return strings.Compare(a.Path, b.Path)
 	})
-	slices.Sort(p.Conflicts)
 	p.Digest = digest([]any{s, old, now, p.Changes})
 	return p, nil
+}
+
+func fold(name string) string { return strings.ToLower(norm.NFC.String(name)) }
+
+// conflictCopy names the local version of a file changed on both sides
+// "<name> (<label> <local modification time>)<ext>", with a counter when
+// taken reports the name is in use. It depends only on the plan's input,
+// so a plan keeps its digest from review to approval.
+func conflictCopy(k, mtime, label string, taken func(string) bool) string {
+	when, _ := time.Parse(time.RFC3339Nano, mtime)
+	dir, name := path.Split(k)
+	ext := path.Ext(name)
+	if ext == name {
+		ext = ""
+	}
+	stem := strings.TrimSuffix(name, ext)
+	stamp := label + " " + when.Local().Format("2006-01-02 150405")
+	for n := 1; ; n++ {
+		tag := stamp
+		if n > 1 {
+			tag += " " + strconv.Itoa(n)
+		}
+		if c := dir + stem + " (" + tag + ")" + ext; !taken(c) {
+			return c
+		}
+	}
 }
 
 func validPath(k string) bool {

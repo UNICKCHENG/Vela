@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,15 +107,16 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 			src, dst = dst, src
 			from, old = old, from
 		}
-		local := func() error {
+		localIs := func(want *File) error {
 			if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
 				return errors.New("本地目录已替换或无法访问")
 			}
 			if e := checkParents(root, p); e != nil {
 				return e
 			}
-			return recheck(ctx, ep.local, p, op.Local)
+			return recheck(ctx, ep.local, p, want)
 		}
+		local := func() error { return localIs(op.Local) }
 		check := func() error {
 			if e := local(); e != nil {
 				return e
@@ -123,6 +125,29 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 		}
 		if e := check(); e != nil {
 			return e
+		}
+		if change.Action == "conflict" {
+			// Keep both versions and replace nothing: move the local file
+			// aside, upload it as a new file, then download the cloud file
+			// to the free path. A run that stops between these steps leaves
+			// a deletion against a change plus a new file, which the next
+			// plan finishes.
+			if e := s.journal(t.ID, op); e != nil {
+				return e
+			}
+			if e := renameNew(root, p, change.Copy); e != nil {
+				return e
+			}
+			if e := recheck(ctx, ep.data, change.Copy, nil); e != nil {
+				return e
+			}
+			if e := copyFile(ctx, ep.local, ep.data, change.Copy, *op.Local, progress, nil); e != nil {
+				return e
+			}
+			if e := copyFile(ctx, ep.data, ep.local, p, *op.Remote, progress, func() error { return localIs(nil) }); e != nil {
+				return e
+			}
+			continue
 		}
 		if old != nil {
 			if Mobile {
@@ -178,7 +203,7 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 		} else if i >= recorded {
 			batch := make([]Operation, 0, 128)
 			for _, x := range plan.Changes[i:min(i+128, len(plan.Changes))] {
-				if x.Replace || strings.HasPrefix(x.Action, "remove") {
+				if x.Replace || x.Action != "up" && x.Action != "down" {
 					break
 				}
 				batch = append(batch, operation(x))
@@ -212,6 +237,25 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 				return e
 			}
 		}
+	}
+	return nil
+}
+
+// renameNew moves a local file to a name that must still be free.
+func renameNew(root, from, to string) error {
+	if root == "" {
+		return engine.ErrUnsafe
+	}
+	r, e := os.OpenRoot(root)
+	if e != nil {
+		return engine.ErrIO
+	}
+	defer r.Close()
+	if _, e = r.Lstat(filepath.FromSlash(to)); !errors.Is(e, fs.ErrNotExist) {
+		return engine.ErrChanged
+	}
+	if r.Rename(filepath.FromSlash(from), filepath.FromSlash(to)) != nil {
+		return engine.ErrIO
 	}
 	return nil
 }

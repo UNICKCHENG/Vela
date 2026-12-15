@@ -74,7 +74,7 @@ func TestEditDirectionAndMirror(t *testing.T) {
 	x = s.Statuses()[0].Spec
 	x.Mirror = true
 	r, err := s.PreviewEdit(t.Context(), id, x, "")
-	if err != nil || len(r.Plan().Changes) != 1 || r.Plan().Changes[0].Action != "removeRemote" || !r.Plan().Risk {
+	if err != nil || len(r.Plan().Changes) != 1 || r.Plan().Changes[0].Action != "removeRemote" {
 		t.Fatal("mirror should only remove extra file", err)
 	}
 	x.Mirror = false
