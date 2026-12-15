@@ -262,7 +262,7 @@
   "driveFull": "전체 액세스",
   "driveFilesHint": "이 앱에서 만든 파일과 접근을 허용한 파일만 관리합니다. 다른 폴더는 보이지 않을 수 있습니다.",
   "driveFullHint": "다른 앱에서 만든 파일을 포함해 드라이브의 모든 파일을 조회, 수정, 삭제할 수 있습니다.",
-  "googleHint": "Google 데스크톱 앱용 사용자 인증 정보를 권장합니다. 두 칸을 비워 두면 지원 종료 예정인 rclone 공유 클라이언트를 사용합니다.",
+  "googleHint": "새 연결에는 직접 만든 Google 데스크톱 앱 사용자 인증 정보가 필요합니다. Google Cloud에서 만든 후 클라이언트 ID와 보안 비밀번호를 입력하세요.",
   "googleHelp": "Google 사용자 인증 정보 받기 ↗",
   "clientPair": "클라이언트 ID와 보안 비밀번호를 모두 입력하세요.",
   "importConfig": "연결 가져오기",

@@ -40,6 +40,9 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 	access := ui.NewSignal(0)
 	form := loginForm{busy: ui.NewSignal(false), notice: ui.NewSignal(""), drives: ui.NewSignal[*drivePrompt](nil)}
 	s3 := o.kind == "s3" || o.kind == "other"
+	needsClient := func() bool {
+		return o.kind == "drive" && (strings.TrimSpace(key.Get()) == "" || secret.Get() == "")
+	}
 	submit := a.tr("signIn")
 	if s3 {
 		submit = a.tr("addCloud")
@@ -54,6 +57,11 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 			field("Access Key ID", func() { ui.TextInput(key).Style(grow) })
 			field("Secret Key", func() { ui.TextInput(secret).Password(true).Style(grow) })
 		} else if o.kind == "drive" {
+			field("Client ID", func() { ui.TextInput(key).Style(grow) })
+			field("Client Secret", func() { ui.TextInput(secret).Password(true).Style(grow) })
+			ui.Text(a.tr("googleHint")).Style(muted)
+			ui.Button(a.tr("googleHelp")).Style(s.AlignSelf(s.Start)).OnClick(func() { _ = mygo.Shell.OpenExternal("https://rclone.org/drive/#making-your-own-client-id") })
+			ui.Divider()
 			field(a.tr("driveAccess"), func() {
 				slidingPicker(access, a.label("driveAccess"), a.tr("driveFiles"), a.tr("driveFull")).Style(grow, s.Basis(0))
 			})
@@ -63,11 +71,6 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 				}
 				return a.tr("driveFilesHint")
 			}).Style(muted, s.MinHeight(32))
-			ui.Divider()
-			ui.Text(a.tr("googleHint")).Style(muted)
-			field("Client ID", func() { ui.TextInput(key).Style(grow) })
-			field("Client Secret", func() { ui.TextInput(secret).Password(true).Style(grow) })
-			ui.Button(a.tr("googleHelp")).Style(s.AlignSelf(s.Start)).OnClick(func() { _ = mygo.Shell.OpenExternal("https://rclone.org/drive/#making-your-own-client-id") })
 		}
 	})
 	connectionError(form.notice)
@@ -76,7 +79,7 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 		ui.Spacer()
 		ui.Button(a.tr("cancel")).OnClick(a.close)
 		ui.Show(func() bool { return !form.busy.Get() }, func() {
-			ui.PrimaryButton(submit).OnClick(func() {
+			ui.PrimaryButton(submit).Disabled(needsClient).OnClick(func() {
 				form.notice.Set("")
 				n, k, sec := strings.TrimSpace(name.Peek()), strings.TrimSpace(key.Peek()), secret.Peek()
 				if !engine.ValidName(n) {
@@ -87,19 +90,12 @@ func (a *app) newAccount(c *ui.Context, o cloudOption) {
 					form.notice.Set(a.tr("duplicateAccount"))
 					return
 				}
-				var profiles engine.Profiles
 				if s3 {
-					var err error
-					profiles, err = engine.S3Profile(n, region.Peek(), k, sec, endpoint.Peek(), o.kind == "other")
+					profiles, err := engine.S3Profile(n, region.Peek(), k, sec, endpoint.Peek(), o.kind == "other")
 					if err != nil {
 						form.notice.Set(a.message(err.Error()))
 						return
 					}
-				} else if (k == "") != (sec == "") {
-					form.notice.Set(a.tr("clientPair"))
-					return
-				}
-				if s3 {
 					a.saveAccounts(c, profiles, "", form.notice)
 					return
 				}

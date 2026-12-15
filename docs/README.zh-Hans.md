@@ -41,7 +41,7 @@ make try
 
 | 云存储 | 连接方式 |
 | --- | --- |
-| Google Drive | 在浏览器中登录，默认连接「我的云端硬盘」。rclone 正在停用共享客户端，建议[创建自己的桌面应用凭据](https://rclone.org/drive/#making-your-own-client-id)。共享云端硬盘可通过已有配置导入。 |
+| Google Drive | 先填写[自己的桌面应用凭据](https://rclone.org/drive/#making-your-own-client-id)中的 Client ID 和 Client Secret，再在浏览器中登录，默认连接「我的云端硬盘」。rclone 正在停用共享客户端，新连接必须使用自己的凭据。共享云端硬盘可通过已有配置导入。 |
 | OneDrive、Dropbox | 在浏览器中完成授权。如果 OneDrive 列出多个云盘，选中要同步的那一个。 |
 | Amazon S3、兼容 S3 的存储 | 填写区域和访问密钥。兼容 S3 的服务还需填写 HTTPS 服务地址。添加同步时再指定桶名和子目录，例如 `my-bucket/photos`。 |
 | 已配置的 rclone | 点「导入连接」，打开 `rclone.conf`，核对可导入的连接。使用 `crypt` 时，配置里也要有底层网盘连接。Vela 会保存独立副本，原文件保持不变。 |

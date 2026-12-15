@@ -16,6 +16,9 @@ var (
 	ErrLogin    = errors.New("授权未完成，请重试或导入已有连接。")
 	ErrEndpoint = errors.New("请填写有效的 HTTPS 服务地址。")
 	ErrS3       = errors.New("请填写连接名称、区域和访问密钥。")
+	// rclone's shared Google client "will stop working during 2026", so a new
+	// Drive connection always brings its own OAuth client.
+	ErrClient = errors.New("请同时填写 Client ID 和 Client Secret。")
 	// rclone uses a single localhost callback port and one active OAuth flow.
 	loginMu sync.Mutex
 )
@@ -74,6 +77,9 @@ func Authorize(ctx context.Context, kind, name string, opts LoginOptions, choose
 	if !ValidName(name) || (kind != "drive" && kind != "onedrive" && kind != "dropbox") {
 		return nil, ErrConfig
 	}
+	if (opts.ClientID == "") != (opts.ClientSecret == "") || kind == "drive" && opts.ClientID == "" {
+		return nil, ErrClient
+	}
 	if !loginMu.TryLock() {
 		return nil, ErrLogin
 	}
@@ -82,10 +88,7 @@ func Authorize(ctx context.Context, kind, name string, opts LoginOptions, choose
 		return nil, err
 	}
 	values := configmap.Simple{"type": kind}
-	if opts.ClientID != "" || opts.ClientSecret != "" {
-		if opts.ClientID == "" || opts.ClientSecret == "" {
-			return nil, ErrConfig
-		}
+	if opts.ClientID != "" {
 		values["client_id"] = opts.ClientID
 		values["client_secret"] = opts.ClientSecret
 	}
@@ -99,7 +102,8 @@ func Authorize(ctx context.Context, kind, name string, opts LoginOptions, choose
 	if err != nil {
 		return nil, err
 	}
-	answers := configmap.Simple{"config_is_local": "true", "config_type": "onedrive", "config_drive_ok": "true", "config_change_team_drive": "false", "config_shared_client_id": "true"}
+	// Leave config_shared_client_id unanswered so the shared client can never be chosen.
+	answers := configmap.Simple{"config_is_local": "true", "config_type": "onedrive", "config_drive_ok": "true", "config_change_team_drive": "false"}
 	in := fs.ConfigIn{}
 	if kind == "drive" {
 		reg = driveLogin(reg, values["scope"])

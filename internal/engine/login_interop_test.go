@@ -45,10 +45,8 @@ func TestBrowserLogin(t *testing.T) {
 		kind, host, scope string
 		custom            bool
 	}{
-		{"drive", "accounts.google.com", "drive.file", false},
 		{"drive", "accounts.google.com", "drive", true},
 		{"drive", "accounts.google.com", "drive.file", true},
-		{"drive", "accounts.google.com", "drive", false},
 		{"onedrive", "login.microsoftonline.com", "", false},
 		{"dropbox", "www.dropbox.com", "", false},
 	} {
@@ -167,7 +165,7 @@ func TestBrowserLogin(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	oauthutil.OpenURL = func(string) error { cancel(); return nil }
-	if p, e := Authorize(ctx, "drive", "Cloud", LoginOptions{}, nil); !errors.Is(e, context.Canceled) || p != nil {
+	if p, e := Authorize(ctx, "drive", "Cloud", LoginOptions{ClientID: "custom-id", ClientSecret: "custom-secret"}, nil); !errors.Is(e, context.Canceled) || p != nil {
 		t.Fatal("cancelled authorization returned a profile")
 	}
 }

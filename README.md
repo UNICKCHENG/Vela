@@ -39,7 +39,7 @@ Click **+** next to **Cloud storage** to add a connection.
 
 | Service | What to provide |
 | --- | --- |
-| Google Drive | Sign in through your browser for My Drive. Use [your own desktop OAuth credentials](https://rclone.org/drive/#making-your-own-client-id) as rclone is retiring its shared client. For a shared drive, import a configured remote. |
+| Google Drive | Enter the client ID and secret of [your own desktop OAuth client](https://rclone.org/drive/#making-your-own-client-id), then sign in through your browser for My Drive. rclone is retiring its shared client, so new connections require your own. For a shared drive, import a configured remote. |
 | OneDrive or Dropbox | Sign in through your browser. If OneDrive lists several drives, choose the one you want. |
 | Amazon S3 or S3-compatible storage | Enter the region and access keys. For other S3 providers, also enter the HTTPS endpoint. Choose a path such as `my-bucket/photos` when adding the folder. |
 | Existing rclone configuration | Choose **Import Connections**, open `rclone.conf` and review the supported remotes. Include the underlying remote for `crypt`. Vela works on its own copy. |

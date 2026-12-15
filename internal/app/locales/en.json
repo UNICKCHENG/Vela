@@ -262,7 +262,7 @@
   "driveFull": "Full access",
   "driveFilesHint": "Only files created by or shared with this app are accessible. Some folders may not appear.",
   "driveFullHint": "View, edit, and delete all Drive files, including those from other apps.",
-  "googleHint": "Use your own Google desktop app credentials if possible. Leave both fields blank to use rclone’s shared client, which is being retired.",
+  "googleHint": "New connections need your own Google desktop app credentials. Create them in Google Cloud, then enter the client ID and secret.",
   "googleHelp": "Get Google credentials ↗",
   "clientPair": "Enter both the client ID and client secret.",
   "importConfig": "Import Connections",

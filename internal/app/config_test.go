@@ -105,6 +105,22 @@ func TestFirstConnectionForm(t *testing.T) {
 							t.Fatal("expected limited access by default", tt.Texts())
 						}
 						capture(t, "google-"+tag, tt.Image)
+						signIn := func() bool {
+							info, ok := tt.AccessByRole(ui.RoleButton, a.tr("signIn"))
+							return ok && !info.Disabled
+						}
+						if signIn() {
+							t.Fatal("Drive sign-in allowed without an OAuth client")
+						}
+						for _, label := range []string{"Client ID", "Client Secret"} {
+							r, _ := tt.Find(label)
+							tt.ClickAt(ui.Point{X: r.X + 160, Y: r.Center().Y})
+							tt.Type("fixture")
+						}
+						tt.Advance(100 * time.Millisecond)
+						if !signIn() {
+							t.Fatal("Drive sign-in stayed disabled with a client", tt.Texts())
+						}
 						click(a.tr("driveFull"))
 						if !tt.HasExactText(a.tr("driveFullHint")) {
 							t.Fatal("missing full access explanation", tt.Texts())

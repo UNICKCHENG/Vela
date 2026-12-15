@@ -262,7 +262,7 @@
   "driveFull": "完整存取",
   "driveFilesHint": "只能存取這個應用程式建立或獲授權存取的檔案。其他既有檔案和資料夾可能不會顯示。",
   "driveFullHint": "可查看、修改及刪除 Google 雲端硬碟中的所有檔案，包含其他應用程式建立的檔案。",
-  "googleHint": "建議使用自己的 Google 電腦版應用程式憑證。留白將使用即將停用的 rclone 共用憑證。",
+  "googleHint": "新連線需使用你自己的 Google 電腦版應用程式憑證。請在 Google Cloud 建立後填入 Client ID 和 Client Secret。",
   "googleHelp": "如何取得 Google 憑證 ↗",
   "clientPair": "請同時填寫 Client ID 和 Client Secret。",
   "importConfig": "輸入連線",
