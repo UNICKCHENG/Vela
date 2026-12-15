@@ -64,6 +64,13 @@ func icon(key string, n float32, color s.Color) {
 	ui.Icon(svg).Style(s.Width(n), s.Height(n), s.TextColor(color), s.NoShrink(true))
 }
 
+// hint is the ⓘ beside an option that needs explaining. Its tip, the text
+// of key, shows on hover and on keyboard focus.
+func (a *app) hint(key string) {
+	ui.Box().Style(s.Width(18), s.Height(18), s.NoShrink(true), s.Radius(9), s.Align(s.Center), s.Justify(s.Center)).
+		Role(ui.RoleImage).Focusable().Label(a.label("moreInfo")).Tooltip(a.label(key)).Children(func() { icon("info", 14, s.Palette.TextMuted) })
+}
+
 func ib(key, label string, click func()) {
 	ui.Box().Style(s.Width(29), s.Height(29), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(click).Children(func() { icon(key, 16, s.Palette.TextMuted) })
 }

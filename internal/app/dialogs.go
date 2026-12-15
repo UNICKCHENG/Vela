@@ -23,6 +23,29 @@ func (a *app) method(t syncer.Status) string {
 	return map[string]string{"both": a.tr("both"), "up": a.tr("up"), "down": a.tr("down")}[t.Direction]
 }
 
+// modeInfo names the hint that says what a sync in this direction does.
+func modeInfo(direction string, mirror bool) string {
+	if mirror {
+		return map[string]string{"up": "infoMirrorUp", "down": "infoMirrorDown"}[direction]
+	}
+	return map[string]string{"both": "infoBoth", "up": "infoUp", "down": "infoDown"}[direction]
+}
+
+// encryption says how the cloud copy of t is encrypted.
+func (a *app) encryption(t syncer.Status) string {
+	switch {
+	case a.isCrypt(t.Cloud):
+		return a.tr("cryptRemote")
+	case t.Crypt == "full":
+		return a.tr("encryptedCloud")
+	case t.Crypt == "files":
+		return a.tr("files")
+	case t.Crypt == "content":
+		return a.tr("contentCloud")
+	}
+	return a.tr("plainCloud")
+}
+
 func (a *app) find(id string) syncer.Status {
 	for _, t := range a.tasks.Peek() {
 		if t.ID == id {
@@ -219,19 +242,9 @@ func (a *app) review(t syncer.Status) {
 }
 
 func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, cancel func()) {
-	encryption := a.tr("plainCloud")
-	if a.isCrypt(t.Cloud) {
-		encryption = a.tr("cryptRemote")
-	} else if t.Crypt == "full" {
-		encryption = a.tr("encryptedCloud")
-	} else if t.Crypt == "files" {
-		encryption = a.tr("files")
-	} else if t.Crypt == "content" {
-		encryption = a.tr("contentCloud")
-	}
 	ui.Row().Style(row).Children(func() {
 		ui.Text(t.Name).Style(strong, grow, compact).Tooltip(t.Name)
-		ui.Text(a.method(t)+"  ·  "+encryption).Style(muted, compact)
+		ui.Text(a.method(t)+"  ·  "+a.encryption(t)).Style(muted, compact)
 	})
 	ui.Column().Style(s.Gap(5)).Children(func() {
 		local := t.Local
@@ -252,12 +265,16 @@ func (a *app) reviewPlan(t syncer.Status, plan syncer.Plan, confirm, cancel func
 		if x.Replace {
 			label = map[string]string{"up": a.tr("replaceRemote"), "down": a.tr("replaceLocal")}[x.Action]
 		}
+		tip := label
+		if x.Action == "conflict" {
+			tip = a.tr("infoConflict")
+		}
 		ui.Row().Style(row, s.Height(30)).Children(func() {
 			color := s.Palette.TextMuted
 			if x.Replace || x.Action != "up" && x.Action != "down" {
 				color = orange
 			}
-			ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.Width(126), compact).Tooltip(label)
+			ui.Text(label).Style(s.FontSize(12), s.TextColor(color), s.Width(126), compact).Tooltip(tip)
 			ui.Text(x.Path).Style(grow, compact).Tooltip(x.Path)
 			ui.Text(a.size(x.Size)).Style(muted)
 		})
@@ -363,7 +380,7 @@ func (a *app) taskDetails(t syncer.Status) {
 		ib("folder-open", a.tr("finder"), func() { mygo.Shell.ShowItemInFolder(t.Local) })
 	})
 	field(a.tr("remote"), func() { ui.Text(t.Cloud+":/"+t.Remote).Style(grow, compact).Tooltip(t.Cloud + ":/" + t.Remote) })
-	field(a.tr("direction"), func() { ui.Text(a.method(t)) })
+	field(a.tr("direction"), func() { ui.Text(a.method(t)); a.hint(modeInfo(t.Direction, t.Mirror)) })
 	field(a.tr("encryption"), func() {
 		if a.isCrypt(t.Cloud) {
 			ui.Text(a.tr("cryptRemote"))
@@ -371,13 +388,14 @@ func (a *app) taskDetails(t syncer.Status) {
 		}
 		ui.Text(map[string]string{"": a.tr("off"), "full": a.tr("full"), "files": a.tr("files"), "content": a.tr("content")}[t.Crypt])
 	})
-	field(a.tr("frequency"), func() { ui.Text(a.schedule(t.Frequency)) })
+	field(a.tr("frequency"), func() { ui.Text(a.schedule(t.Frequency)); a.hint("infoFrequency") })
 	field(a.tr("ignored"), func() {
 		rules := a.tr("ignoredSystem")
 		if t.Exclude != "" {
 			rules = t.Exclude + " · " + rules
 		}
-		ui.Text(rules).Style(grow, compact).Tooltip(a.tr("ignoredList"))
+		ui.Text(rules).Style(s.MinWidth(0), compact).Tooltip(a.tr("ignoredList"))
+		a.hint("infoIgnored")
 	})
 	if t.Message.Key != "" {
 		color := s.Palette.TextMuted
@@ -388,9 +406,9 @@ func (a *app) taskDetails(t syncer.Status) {
 	}
 	if t.Skipped != nil {
 		skipped := t.Skipped.Paths
-		ui.Column().Style(s.Gap(4)).Children(func() {
+		ui.Row().Style(row, s.Gap(6)).Children(func() {
 			ui.Text(a.msg("skippedCount", map[string]any{"count": len(skipped)})).Style(s.FontSize(13), s.TextColor(orange))
-			ui.Text(a.tr("skippedHint")).Style(muted, s.FontSize(12), s.MaxLines(2))
+			a.hint("skippedHint")
 		})
 		ui.List(skipped, func(p string) string { return p }, func(p string, _ ui.ListRow) {
 			ui.Text(p).Style(s.FontSize(12), compact).Tooltip(p)

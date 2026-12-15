@@ -91,15 +91,18 @@ func (a *app) layout() {
 						ib("panel-left", a.tr("sidebarExpand"), func() { a.collapsed.Set(false) })
 					})
 				})
-				ui.Text(func() string {
-					switch a.page.Get() {
-					case "home":
-						return a.tr("overview")
-					case "history":
-						return a.tr("history")
-					}
-					return strings.TrimPrefix(a.page.Get(), "cloud:")
-				}).Style(title, compact, grow)
+				ui.Row().Style(row, grow, s.Gap(8)).Children(func() {
+					ui.Text(func() string {
+						switch a.page.Get() {
+						case "home":
+							return a.tr("overview")
+						case "history":
+							return a.tr("history")
+						}
+						return strings.TrimPrefix(a.page.Get(), "cloud:")
+					}).Style(title, compact)
+					ui.Show(func() bool { return a.page.Get() == "history" }, func() { a.hint("infoActivity") })
+				})
 				if a.testRoot != "" {
 					ui.Button(a.tr("testMode")).Label(a.tr("openTest")).Tooltip(a.tr("testHint")).Style(s.Height(31), s.NoShrink(true), s.Radius(8), s.TextColor(blue), s.Background(s.RGBA(65, 146, 249, .10))).OnClick(a.showTestRoot)
 				}
@@ -134,14 +137,14 @@ func (a *app) welcome() {
 		})
 		ui.Text(a.tr("empty")).Style(s.FontSize(21), s.FontWeight(s.Bold))
 		ui.Dynamic(func() {
-			hint, label, click := a.tr("startHint"), a.tr("addButton"), a.openAdd
+			hint, label, click := a.tr("guideIntro"), a.tr("addButton"), a.openAdd
 			switch {
 			case a.loading.Get():
 				hint = a.tr("loadingClouds")
 			case a.configLocked.Get():
 				hint, label, click = a.tr("configHint"), a.tr("unlockConfig"), a.openCloud
 			case len(a.clouds.Get()) == 0:
-				hint, label, click = a.tr("connectFirst"), a.tr("config"), a.openCloud
+				label, click = a.tr("config"), a.openCloud
 			}
 			ui.Text(hint).Style(s.FontSize(13), s.Width(s.Percent(60)), s.MinHeight(22))
 			accessible := label
@@ -150,6 +153,34 @@ func (a *app) welcome() {
 			}
 			ui.PrimaryButton(label).Label(accessible).Style(s.AlignSelf(s.Start), s.Height(33), s.Radius(9)).OnClick(click)
 		})
+	})
+	ui.Dynamic(func() { a.guide(len(a.clouds.Get()) > 0 || a.configLocked.Get()) })
+}
+
+// guide shows the three steps to a first sync below the welcome, the first
+// ticked once a cloud drive is connected, locked or not.
+func (a *app) guide(connected bool) {
+	ui.Row().Style(s.Gap(12), s.Padding(14, 0, 0, 0), s.Align(s.Stretch)).Children(func() {
+		for i, key := range []string{"guideConnect", "guideAdd", "guideKeep"} {
+			current := i == 0 && !connected || i == 1 && connected
+			ui.Column().Style(grow, s.Basis(0), s.Gap(6), s.Padding(14, 16), s.Radius(12), s.Background(s.Palette.Surface)).Children(func() {
+				ui.Row().Style(row, s.Gap(8)).Children(func() {
+					if i == 0 && connected {
+						icon("circle-check", 22, green)
+					} else {
+						fill, ink := s.Palette.SurfaceHover, s.Palette.TextMuted
+						if current {
+							fill, ink = blue, s.LightDark(s.Hex("#ffffff"), s.Hex("#0d2440"))
+						}
+						ui.Box().Style(s.Width(22), s.Height(22), s.Radius(11), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(fill)).Children(func() {
+							ui.Text(fmt.Sprint(i+1)).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(ink))
+						})
+					}
+					ui.Text(a.tr(key)).Style(strong, s.MinWidth(0))
+				})
+				ui.Text(a.tr(key + "Hint")).Style(muted)
+			})
+		}
 	})
 }
 
@@ -443,8 +474,8 @@ func (a *app) history() {
 	for _, v := range entries {
 		ui.Row().Style(row, s.Height(54)).Children(func() {
 			icon("history", 16, blue)
-			ui.Text(v.Name).Style(strong, compact, grow)
-			ui.Text(a.say(v.Message)).Style(compact, grow)
+			ui.Text(v.Name).Style(strong, compact, grow).TooltipTruncated()
+			ui.Text(a.say(v.Message)).Style(compact, grow).TooltipTruncated()
 			ui.Text(a.timestamp(time.Unix(v.At, 0))).Style(muted, s.NoShrink(true))
 		})
 		ui.Divider()
@@ -462,10 +493,12 @@ func (a *app) folderIcon(t syncer.Status) {
 		}
 	}
 	glyph := "folder-sync"
+	box := ui.Box().Style(s.Width(40), s.Height(33), s.NoShrink(true))
 	if t.Crypt != "" || a.isCrypt(t.Cloud) {
 		glyph = "lock"
+		box.Role(ui.RoleImage).Label(a.encryption(t)).Tooltip(a.encryption(t))
 	}
-	ui.Box().Style(s.Width(40), s.Height(33), s.NoShrink(true)).Children(func() {
+	box.Children(func() {
 		ui.Box().Style(s.Width(20), s.Height(12), s.Radius(4), s.Background(s.Hex(color)))
 		ui.Box().Style(s.Position(s.Absolute), s.Top(5), s.Left(0), s.Width(40), s.Height(28), s.Background(s.Hex(color)), s.Radius(4), s.BorderColor(s.RGBA(255, 255, 255, .68)), s.BorderWidth(1, 0, 0, 0), s.Align(s.Center), s.Justify(s.Center)).Children(func() { icon(glyph, 16, s.Hex("#ffffff")) })
 	})

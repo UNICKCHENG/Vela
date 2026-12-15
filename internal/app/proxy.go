@@ -97,7 +97,10 @@ func (a *app) proxySetting() {
 		report(err)
 	}
 	ui.Row().Style(row, s.Height(62)).Children(func() {
-		ui.Text(a.label("proxy")).Style(settingLabel)
+		ui.Row().Style(settingLabel, row, s.Gap(6)).Children(func() {
+			ui.Text(a.label("proxy")).Style(s.MinWidth(0))
+			a.hint("infoProxy")
+		})
 		ui.Column().Style(grow, s.Basis(0)).Children(func() {
 			slidingPicker(selected, a.label("proxy"), a.label("system"), a.label("proxyDirect"), a.label("proxyCustom"))
 		})

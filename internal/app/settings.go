@@ -43,7 +43,7 @@ func (a *app) settings() {
 			if a.testRoot == "" {
 				settingsGroup(func() {
 					ui.Row().Style(row, s.Height(50)).Children(func() {
-						ui.Text(a.label("vaultPass")).Style(s.FontSize(14), grow)
+						a.settingName("vaultPass", "infoVault")
 						ui.Show(a.configLocked, func() {
 							preferenceButton(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
 						}, func() {
@@ -59,7 +59,7 @@ func (a *app) settings() {
 					ui.Show(func() bool { return !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
 						ui.Divider()
 						ui.Row().Style(row, s.Height(50)).Children(func() {
-							ui.Text(a.label("rcloneConfig")).Style(s.FontSize(14), grow)
+							a.settingName("rcloneConfig", "infoExport")
 							preferenceButton(a.label("exportConfig"), func() { a.dialog.Set("export") })
 						})
 					})
@@ -71,6 +71,15 @@ func (a *app) settings() {
 }
 
 var settingLabel = s.Of(s.Width(92), s.NoShrink(true), s.FontSize(14))
+
+// settingName names the setting of a row, with an ⓘ explaining it with the
+// text of hint, and pushes the control to the end of the row.
+func (a *app) settingName(key, hint string) {
+	ui.Row().Style(row, grow, s.Gap(6)).Children(func() {
+		ui.Text(a.label(key)).Style(s.FontSize(14), s.MinWidth(0))
+		a.hint(hint)
+	})
+}
 
 func settingsGroup(content func()) {
 	ui.Column().Style(s.Radius(14), s.Padding(0, 16),

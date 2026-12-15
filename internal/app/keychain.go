@@ -103,7 +103,7 @@ func (a *app) vaultKeychainField(remember *ui.Signal[bool]) {
 func (a *app) keychainSetting() {
 	on := ui.NewSignal(a.remembered.Peek())
 	ui.Row().Style(row, s.Height(50)).Children(func() {
-		ui.Text(a.label("rememberVault")).Style(s.FontSize(14), grow)
+		a.settingName("rememberVault", "infoKeychain")
 		ui.Switch(on, "").Label(a.label("rememberVault"))
 	})
 	ui.Watch(on.Get, func(v, _ bool) {

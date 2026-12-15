@@ -38,9 +38,7 @@ func TestSkippedItemsShown(t *testing.T) {
 				t.Fatal("missing", p, tt.Texts())
 			}
 		}
-		if !tt.HasExactText(a.tr("skippedHint")) {
-			t.Fatal(tt.Texts())
-		}
+		wantHints(t, a, tt, "skippedHint")
 		if bounds, ok := tt.Find(a.tr("runNow")); !ok || bounds.Y+bounds.H > 620 {
 			t.Fatal("buttons out of view", bounds)
 		}
