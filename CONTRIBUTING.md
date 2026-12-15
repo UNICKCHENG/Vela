@@ -31,6 +31,8 @@ Start from a fork or a checkout of the repository. Create a short-lived branch f
 | [internal/app](internal/app) | MyGo views, interaction, accessibility, translations and assets |
 | [internal/syncer](internal/syncer) | Folder access, plans, scheduling, verification and recovery |
 | [internal/engine](internal/engine) | Embedded rclone backends, authorization, configuration and encryption |
+| [internal/l10n](internal/l10n) and [internal/proxy](internal/proxy) | Message keys for user-visible errors and the proxy every connection uses |
+| [internal/desktop](internal/desktop) and [internal/update](internal/update) | Menu bar panel and window lifecycle, and the GitHub release updater |
 | [cmd](cmd) | Icon generation and third-party license collection |
 | [packaging/macos](packaging/macos) and [scripts](scripts) | Application metadata, localized permission prompts and disk images |
 

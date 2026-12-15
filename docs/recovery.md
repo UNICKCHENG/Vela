@@ -120,6 +120,6 @@ Scans compare each file by its size and one hash that the backend stores, as `rc
 
 ## Limits to plan for
 
-Vela syncs regular files. It skips `.DS_Store` by default and does not reproduce empty directories, file permissions, macOS extended attributes or native Google Workspace documents. Vela skips symlinks, special files, unreadable folders, names that differ only in case, a file and a folder with the same name, names the cloud lists twice and names with line breaks or other control characters. Skipped items stay as they are on both sides, and **Sync Details** lists them. Keep credentials and configuration backups outside the sync tree.
+Vela syncs regular files. It never syncs Mac system files or Office temporary files, such as `.DS_Store` and `~$` lock files, and does not reproduce empty directories, file permissions, macOS extended attributes or native Google Workspace documents. Vela skips symlinks, special files, unreadable folders, names that differ only in case, a file and a folder with the same name, names the cloud lists twice and names with line breaks or other control characters. Skipped items stay as they are on both sides, and **Sync Details** lists them. Keep credentials and configuration backups outside the sync tree.
 
 Locks are local to one device. Two connections may point to the same storage. Other clients can change files between a scan and a write, so avoid concurrent writers and keep a separate backup.
