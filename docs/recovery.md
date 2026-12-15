@@ -18,7 +18,7 @@ First identify how the cloud folder was created. Leave the original files in pla
 3. Select an empty local folder. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
 4. If prompted, enter the original folder password. Vela verifies the password and folder ID with [rclone crypt](https://rclone.org/crypt/) before presenting the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer passes verification.
 
-The master password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears in-memory passwords on quit. Closing the window keeps the session active. If you choose to remember a folder password, Vela saves it in macOS Keychain after a successful sync. The task file stores only a reference. Keep a separate copy of the password for recovery on a new Mac or after removing the task. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
+The master password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears in-memory passwords on quit. Unless you turn it off, the master password also stays in macOS Keychain so connections unlock at the next launch. Closing the window keeps the session active. If you choose to remember a folder password, Vela saves it in macOS Keychain after a successful sync. The task file stores only a reference. Keep a separate copy of the password for recovery on a new Mac or after removing the task. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
 
 ### What to preserve
 

@@ -7,7 +7,7 @@
  <key>CFBundleIdentifier</key><string>local.vela.sync</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleIconFile</key><string>Vela</string>
- <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+ <key>CFBundleDevelopmentRegion</key><string>en</string>
  <key>CFBundleLocalizations</key>
  <array><string>zh-Hans</string><string>zh-Hant</string><string>ja</string><string>ko</string><string>en</string></array>
  <key>CFBundleVersion</key><string>4</string>

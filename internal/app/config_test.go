@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
-	"slices"
 	"testing"
 	"time"
 
@@ -202,7 +201,10 @@ func TestVaultSetupAndSettings(t *testing.T) {
 			home := t.TempDir()
 			ctx, cancel := context.WithCancel(t.Context())
 			a := newApp(nil)
-			a.lang.Set("")
+			a.chooseLanguage(tag)
+			keys := &memoryKeychain{}
+			a.keychain = keys
+			remembered := func() string { v, _ := keys.Get(vaultKey); return string(v) }
 			tt := ui.NewTester(func() { a.startup(ctx, home, false) }, 930, 620)
 			defer func() {
 				cancel()
@@ -232,7 +234,6 @@ func TestVaultSetupAndSettings(t *testing.T) {
 				tt.Advance(300 * time.Millisecond)
 			}
 			tt.SetDark(tag == "zh-Hans")
-			click(languageNames[slices.Index(languages, tag)])
 			wait(a.tr("createVault"))
 			capture(t, "vault-setup-"+tag, tt.Image)
 			if a.scheduled {
@@ -243,6 +244,9 @@ func TestVaultSetupAndSettings(t *testing.T) {
 			tt.Type(first)
 			click(a.tr("continue"))
 			wait(a.tr("settings"))
+			if remembered() != first || !a.remembered.Peek() {
+				t.Fatal("new master password was not kept in Keychain")
+			}
 			click(a.tr("settings"))
 			wait(a.tr("changePassword"))
 			capture(t, "vault-settings-"+tag, tt.Image)
@@ -259,6 +263,9 @@ func TestVaultSetupAndSettings(t *testing.T) {
 			config := filepath.Join(home, "Vela", "embedded", "accounts.conf")
 			if _, err := engine.ReadProfiles(config, next, false); err != nil {
 				t.Fatal(err)
+			}
+			if remembered() != next {
+				t.Fatal("Keychain kept the old master password")
 			}
 		})
 	}

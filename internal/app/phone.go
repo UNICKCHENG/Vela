@@ -26,13 +26,10 @@ func (a *app) phoneLanguages() {
 	}
 }
 
-func (a *app) phoneSetup(failure *ui.Signal[string], loaded *ui.Signal[bool], showPicker bool, retry func()) {
+func (a *app) phoneSetup(failure *ui.Signal[string], loaded *ui.Signal[bool], retry func()) {
 	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(bg)).Children(func() {
 		ui.Column().Style(s.Padding(30, 24), s.Gap(12), s.NoShrink(true)).Children(func() {
 			ui.Row().Style(row, s.Height(80)).Children(func() { icon("vela", 42, blue); ui.Text("Vela").Style(strong, s.FontSize(32)) })
-			if showPicker {
-				a.phoneLanguages()
-			}
 			ui.Show(func() bool { return failure.Get() != "" }, func() {
 				ui.Text(func() string { a.lang.Get(); return a.message(failure.Get()) }).Style(muted)
 				ui.Button(a.label("retry")).OnClick(retry)

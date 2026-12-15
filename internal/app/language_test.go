@@ -78,27 +78,17 @@ func TestLanguageSettings(t *testing.T) {
 	capture(t, "home-en", tt.Image)
 }
 
-func TestLanguageDuringSetup(t *testing.T) {
+func TestSetupPanel(t *testing.T) {
 	a := newApp(nil)
-	a.lang.Set("")
+	a.chooseLanguage("en")
 	failure := ui.NewSignal("")
 	loaded := ui.NewSignal(false)
-	tt := ui.NewTester(func() { a.setupPanel(failure, loaded, true, func() { failure.Set("") }) }, 930, 620)
+	tt := ui.NewTester(func() { a.setupPanel(failure, loaded, func() { failure.Set("") }) }, 930, 620)
 	defer tt.Close()
+	if !tt.HasExactText("Preparing sync folders") || tt.HasText(a.tr("selectLanguage")) {
+		t.Fatal(tt.Texts())
+	}
 	capture(t, "first-run", tt.Image)
-	if err := tt.Click("한국어"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasExactText("동기화 폴더 준비 중") || a.lang.Peek() != "ko" {
-		t.Fatal(tt.Texts())
-	}
-	capture(t, "first-run-ko", tt.Image)
-	if err := tt.Click("English"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasExactText("Preparing sync folders") {
-		t.Fatal(tt.Texts())
-	}
 	failure.Set("同步记录损坏，已停止启动")
 	tt.Advance(time.Millisecond)
 	if !tt.HasText("sync records") {
@@ -107,55 +97,37 @@ func TestLanguageDuringSetup(t *testing.T) {
 	if err := tt.Click("Retry"); err != nil {
 		t.Fatal(err)
 	}
-	if !tt.HasExactText("Preparing sync folders") || a.lang.Peek() != "en" {
+	if !tt.HasExactText("Preparing sync folders") {
 		t.Fatal(tt.Texts())
 	}
 }
 
-func TestStartupOrder(t *testing.T) {
-	for _, early := range []bool{false, true} {
-		t.Run(map[bool]string{true: "languageFirst", false: "engineFirst"}[early], func(t *testing.T) {
-			home := t.TempDir()
-			t.Setenv("TMPDIR", home)
-			ctx, cancel := context.WithCancel(context.Background())
-			a := newApp(nil)
-			a.lang.Set("")
-
-			tt := ui.NewTester(func() { a.startup(ctx, home, true) }, 930, 620)
-			defer func() {
-				cancel()
-				a.jobs.Wait()
-				tt.Close()
-				if a.core != nil {
-					a.core.Close()
-				}
-			}()
-			wait := func(label string) {
-				t.Helper()
-				deadline := time.Now().Add(8 * time.Second)
-				for !tt.HasExactText(label) {
-					if time.Now().After(deadline) {
-						t.Fatalf("missing %s in %q", label, tt.Texts())
-					}
-					time.Sleep(15 * time.Millisecond)
-					tt.Advance(100 * time.Millisecond)
-				}
-			}
-			if !early {
-				wait("rclone 已就绪")
-				if a.scheduled {
-					t.Fatal("activity started before language was chosen")
-				}
-				capture(t, "ready", tt.Image)
-			}
-			if err := tt.Click("English"); err != nil {
-				t.Fatal(err)
-			}
-			wait("Overview")
-			if a.core == nil || a.testRoot == "" {
-				t.Fatal("engine not ready")
-			}
-		})
+// The first window opens straight into Vela in the language chosen at launch.
+func TestStartupOpensOverview(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("TMPDIR", home)
+	ctx, cancel := context.WithCancel(context.Background())
+	a := newApp(nil)
+	a.chooseLanguage("en")
+	tt := ui.NewTester(func() { a.startup(ctx, home, true) }, 930, 620)
+	defer func() {
+		cancel()
+		a.jobs.Wait()
+		tt.Close()
+		if a.core != nil {
+			a.core.Close()
+		}
+	}()
+	deadline := time.Now().Add(8 * time.Second)
+	for !tt.HasExactText("Overview") {
+		if time.Now().After(deadline) {
+			t.Fatalf("missing Overview in %q", tt.Texts())
+		}
+		time.Sleep(15 * time.Millisecond)
+		tt.Advance(100 * time.Millisecond)
+	}
+	if a.core == nil || a.testRoot == "" {
+		t.Fatal("engine not ready")
 	}
 }
 

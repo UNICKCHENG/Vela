@@ -20,7 +20,7 @@ Start from a fork or a checkout of the repository. Create a short-lived branch f
 | --- | --- |
 | `make app` | Build and ad hoc sign `build/Vela.app`. |
 | `make try` | Build and open a fresh local workspace with a simulated cloud. |
-| `make try-setup` | Open the first-run language picker in isolation. |
+| `make try-setup` | Open first-run setup with an empty profile that is removed on quit. |
 | `make dmg` | Create and verify a macOS disk image and write its SHA-256 checksum. |
 
 ## Find the right package

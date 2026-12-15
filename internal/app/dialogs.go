@@ -88,6 +88,10 @@ func (a *app) sheet(kind string, panel ui.Element) {
 		a.configUnlock()
 		return
 	}
+	if action == "rememberVault" {
+		a.rememberVaultForm()
+		return
+	}
 	t := a.find(id)
 	if action == "edit" {
 		a.syncDialog(ui.Current(), &t)
@@ -293,7 +297,7 @@ func (a *app) openCloud() {
 
 func (a *app) configUnlock() {
 	c := ui.Current()
-	password := ui.NewSignal("")
+	password, remember := ui.NewSignal(""), ui.NewSignal(true)
 	ui.Row().Style(row).Children(func() {
 		icon("lock", 19, blue)
 		ui.Text(a.tr("unlockConfig")).Style(title)
@@ -305,10 +309,11 @@ func (a *app) configUnlock() {
 			return
 		}
 		a.warning.Set("")
-		a.loadConfig(c, password.Peek())
+		a.loadConfig(c, password.Peek(), remember.Peek())
 		password.Set("")
 	}
 	ui.TextInput(password).Password(true).Placeholder(a.tr("configPass")).OnSubmit(submit).AutoFocus()
+	a.vaultKeychainField(remember)
 	ui.Show(func() bool { return a.warning.Get() != "" }, func() {
 		ui.Text(func() string { return a.message(a.warning.Get()) }).Style(s.TextColor(orange))
 	})

@@ -61,7 +61,7 @@ func (a *app) connectCloud(c *ui.Context) {
 
 func (a *app) passwordForm(create bool, done func()) {
 	current, next, repeat := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	notice := ui.NewSignal("")
+	notice, remember := ui.NewSignal(""), ui.NewSignal(true)
 	heading, hint, action := "changeVaultTitle", "changeVaultHelp", "save"
 	if create {
 		heading, hint, action = "createVault", "vaultHelp", "continue"
@@ -78,6 +78,14 @@ func (a *app) passwordForm(create bool, done func()) {
 		if err := a.core.SetConfigPassword(current.Peek(), next.Peek()); err != nil {
 			notice.Set(a.message(err.Error()))
 			return
+		}
+		// A new vault asks; a changed password replaces the copy only if one is kept.
+		wanted := a.remembered.Peek()
+		if create {
+			wanted = remember.Peek()
+		}
+		if a.keychain != nil && (create || wanted) {
+			a.rememberVault(wanted, a.keepVaultPassword(next.Peek(), wanted))
 		}
 		done()
 	}
@@ -99,6 +107,9 @@ func (a *app) passwordForm(create bool, done func()) {
 		field(a.tr("repeat"), func() {
 			ui.TextInput(repeat).Password(true).Placeholder(a.tr("repeatHint")).OnSubmit(submit).Style(grow)
 		})
+		if create {
+			a.vaultKeychainField(remember)
+		}
 		connectionError(notice)
 		ui.Row().Style(row, s.Padding(6, 0, 0, 0)).Children(func() {
 			ui.Spacer()

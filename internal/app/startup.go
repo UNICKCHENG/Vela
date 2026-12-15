@@ -20,8 +20,7 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 	ready, loaded := ui.NewSignal(false), ui.NewSignal(false)
 	createVault := ui.NewSignal(false)
 	failure := ui.NewSignal("")
-	showPicker := a.lang.Peek() == ""
-	ui.Watch(func() bool { return loaded.Get() && a.lang.Get() != "" }, func(ok, _ bool) {
+	ui.Watch(loaded.Get, func(ok, _ bool) {
 		if ok && ctx.Err() == nil {
 			a.loading.Set(true)
 			ready.Set(true)
@@ -83,10 +82,10 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 		}, a.view)
 	}, func() {
 		if syncer.Mobile {
-			a.phoneSetup(failure, loaded, showPicker, launch)
+			a.phoneSetup(failure, loaded, launch)
 			return
 		}
-		a.setupPanel(failure, loaded, showPicker, launch)
+		a.setupPanel(failure, loaded, launch)
 	})
 	c.After(0, launch)
 }
@@ -107,30 +106,8 @@ func (a *app) setupFrame(content func()) {
 	})
 }
 
-func (a *app) setupPanel(failure *ui.Signal[string], loaded *ui.Signal[bool], showPicker bool, retry func()) {
+func (a *app) setupPanel(failure *ui.Signal[string], loaded *ui.Signal[bool], retry func()) {
 	a.setupFrame(func() {
-		if showPicker {
-			ui.Column().Style(s.Gap(14)).Children(func() {
-				ui.Row().Style(row).Children(func() {
-					ui.Text(a.label("selectLanguage")).Style(title)
-					ui.Show(func() bool { return a.lang.Get() == "" && a.fallback != "en" }, func() { ui.Text(catalog.Format("en", "selectLanguage", nil)).Style(muted) })
-				})
-				ui.Row().Style(s.Gap(12)).Children(func() {
-					for i, label := range languageNames {
-						tag := languages[i]
-						ui.Button(label).Style(grow, s.Basis(0), s.Height(48), s.FontSize(15), s.Radius(11),
-							s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.RGBA(124, 143, 166, .20)),
-							s.Hover(s.Background(s.RGBA(65, 146, 249, .12))), s.Dynamic(func() s.Attr {
-								if a.lang.Get() == tag {
-									return s.Of(s.TextColor(blue), s.BorderColor(blue), s.Background(s.RGBA(65, 146, 249, .10)))
-								}
-								return s.Attr{}
-							})).OnClick(func() { a.chooseLanguage(tag) })
-					}
-				})
-			})
-			ui.Divider()
-		}
 		ui.Column().Style(s.Height(84), s.Gap(10)).Children(func() {
 			ui.DynamicOn(a.lang.Get, func(_ string) {
 				ui.Show(func() bool { return failure.Get() != "" }, func() {

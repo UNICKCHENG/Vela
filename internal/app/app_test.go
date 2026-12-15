@@ -243,7 +243,7 @@ func TestCompactRender(t *testing.T) {
 			if kind == "error" {
 				failure.Set("同步记录损坏，已停止启动")
 			}
-			view = func() { a.setupPanel(failure, ui.NewSignal(false), true, func() {}) }
+			view = func() { a.setupPanel(failure, ui.NewSignal(false), func() {}) }
 		}
 		capture(t, kind, func() *image.RGBA { return ui.Render(view, 930, 620, 1) })
 	}

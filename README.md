@@ -33,7 +33,7 @@ Each test session starts fresh. Press **⌘Q** to quit test mode and run `open -
 
 ## Connect storage
 
-At first launch, choose a language and set a master password of at least 12 characters. It unlocks all saved connections on this Mac. To change it, open **Settings → Master password → Change Password**.
+At first launch, Vela uses your Mac’s language if it supports it, otherwise English. You can change it in **Settings**. Set a master password of at least 12 characters. It unlocks all saved connections on this Mac. To change it, open **Settings → Master password → Change Password**.
 
 Click **+** next to **Cloud storage** to add a connection.
 
@@ -60,7 +60,7 @@ Review the paths and proposed changes before you start. Two-way sync stops when 
 
 ## Day to day
 
-- Closing the window keeps sync running. Click the menu bar icon to check progress or open a folder’s sync details. Click outside to dismiss the panel. Press **⌘Q** to quit Vela. After a restart, enter the master password once. You can opt to save folder passwords in macOS Keychain so those folders unlock with your connections.
+- Closing the window keeps sync running. Click the menu bar icon to check progress or open a folder’s sync details. Click outside to dismiss the panel. Press **⌘Q** to quit Vela. Vela remembers the master password in macOS Keychain by default, so scheduled syncs resume after a restart without asking. Turn this off in **Settings** to enter it at each launch. You can opt to save folder passwords in macOS Keychain so those folders unlock with your connections.
 - Open **Sync Details → Edit Sync** to change folders, direction, schedule or exclusions. To change encryption, select a new empty cloud folder. Review the plan before syncing. The previous folder stays intact.
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index. The activity grid counts verified file changes over the last 18 weeks.

@@ -44,6 +44,12 @@ func (a *app) settings() {
 					preferenceButton(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
 				})
 			})
+			if a.keychain != nil {
+				ui.Show(func() bool { return !a.configLocked.Get() }, func() {
+					ui.Divider()
+					a.keychainSetting()
+				})
+			}
 			ui.Show(func() bool { return !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
 				ui.Divider()
 				ui.Row().Style(row, s.Height(50)).Children(func() {

@@ -59,13 +59,7 @@ func (a *app) chooseLanguage(tag string) {
 }
 
 func (a *app) tr(key string) string { return a.msg(key, nil) }
-func (a *app) language() string {
-	lang := a.lang.Peek()
-	if lang == "" {
-		lang = a.fallback
-	}
-	return lang
-}
+func (a *app) language() string     { return a.lang.Peek() }
 
 func (a *app) msg(key string, args map[string]any) string {
 	if runtime.GOOS == "darwin" && (key == "device" || key == "finder") {
