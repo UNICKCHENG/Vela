@@ -2,89 +2,17 @@ package syncer
 
 import (
 	"encoding/json"
-	"fmt"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
-// Write the v1 wire format directly, independent of the current initializer.
-func TestLegacyEncryptedRoot(t *testing.T) {
-	for _, mode := range []string{"full", "files", "content"} {
-		t.Run(mode, func(t *testing.T) {
-			s, x, root := fixture(t)
-			x.Crypt = mode
-			x.FromCloud = true
-			ctx := t.Context()
-			const pass = "old folder password"
-			const folderID = "0123456789abcdef0123456789abcdef"
-			cloud, err := s.c.Open(ctx, x.Cloud)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cloud.Close(ctx)
-			raw := cloud.Sub(x.Remote)
-			old, err := raw.Encrypt(pass, mode)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for name, text := range map[string]string{
-				"verify": "Vela/1/" + folderID, "data/file.txt": "first", "history/old/file.txt": "older",
-			} {
-				if err := writeNew(ctx, old, name, []byte(text)); err != nil {
-					t.Fatal(err)
-				}
-			}
-			markerJSON := fmt.Sprintf(`{"Version":1,"ID":"%s","Mode":"%s"}`, folderID, mode)
-			if err := writeNew(ctx, raw, ".vela.json", []byte(markerJSON)); err != nil {
-				t.Fatal(err)
-			}
-			if got, err := s.Inspect(ctx, x.Cloud, x.Remote); err != nil || got != mode {
-				t.Fatal(got, err)
-			}
-			id := add(t, s, x, "incorrect password")
-			run(t, s, id, "", "error")
-			if !s.Statuses()[0].Locked {
-				t.Fatal("wrong password accepted")
-			}
-			if err = s.Unlock(id, pass, false); err != nil {
-				t.Fatal(err)
-			}
-			s.jobs.Wait()
-			if p := s.Plan(id); len(p.Changes) != 1 || p.Changes[0].Path != "file.txt" || p.Changes[0].Action != "down" {
-				t.Fatal("unexpected restore plan", p)
-			}
-			run(t, s, id, s.Plan(id).Digest, "ok")
-			if read(t, x.Local+"/file.txt") != "first" {
-				t.Fatal("restore")
-			}
-			// Restart with the saved marker and replace a file using the legacy layout.
-			fresh := restartWithKeys(t, s, &testKeys{}, id)
-			write(t, x.Local+"/file.txt", "replacement")
-			if err = fresh.Unlock(id, pass, false); err != nil {
-				t.Fatal(err)
-			}
-			fresh.jobs.Wait()
-			if fresh.Statuses()[0].State != "ok" || read(t, root+"/.vela.json") != markerJSON {
-				t.Fatal("legacy marker changed", fresh.Statuses())
-			}
-			for name, want := range map[string]string{"data/file.txt": "replacement", "history/old/file.txt": "older", "verify": "Vela/1/" + folderID} {
-				got, e := old.Read(ctx, name, 128)
-				if e != nil || string(got) != want {
-					t.Fatalf("%s: %q %v", name, got, e)
-				}
-			}
-			if entries, e := old.List(ctx, "history", nil); e != nil || len(entries) != 2 {
-				t.Fatal("missing legacy history", entries, e)
-			}
-			if _, err = os.Stat(filepath.Dir(root) + "/.vela-history"); !os.IsNotExist(err) {
-				t.Fatal("unexpected migration")
-			}
-		})
-	}
-}
-
-func TestRootLayoutNamesAndSafety(t *testing.T) {
+// An encrypted folder is rclone's crypt layout over the cloud folder, with
+// the marker beside it in the clear. Its copy in the crypt tree is an
+// ordinary file that reads back only with the right password.
+func TestEncryptedLayoutAndMarkers(t *testing.T) {
 	s, x, root := fixture(t)
 	x.Crypt = "content"
 	const pass = "current folder password"
@@ -99,34 +27,52 @@ func TestRootLayoutNamesAndSafety(t *testing.T) {
 	run(t, s, id, "", "review")
 	run(t, s, id, s.Plan(id).Digest, "ok")
 	m := s.tasks[id].Marker
-	if m.Version != 2 || m.Check == "" {
-		t.Fatal("missing v2 verification")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, path := range []string{"data/user.txt.bin", "history/user.txt.bin", "verify.bin"} {
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if !slices.Equal(names, []string{".vela.json", ".vela.json.bin", "data", "history", "verify.bin"}) {
+		t.Fatal("stored", names)
+	}
+	for _, path := range []string{"data/user.txt.bin", "history/user.txt.bin"} {
 		if _, err := os.Stat(root + "/" + path); err != nil {
 			t.Fatal(err)
 		}
 	}
+	// As in rclone's crypt, a name that does not decrypt is left alone.
 	write(t, root+"/unexpected.txt", "not ciphertext")
-	run(t, s, id, "", "error")
-	if err := os.Remove(root + "/unexpected.txt"); err != nil {
-		t.Fatal(err)
+	run(t, s, id, "", "ok")
+	if read(t, root+"/unexpected.txt") != "not ciphertext" {
+		t.Fatal("changed a file that is not Vela's")
 	}
+	if _, err := os.Stat(x.Local + "/unexpected.txt"); !os.IsNotExist(err) {
+		t.Fatal("synced a name that does not decrypt", err)
+	}
+	remove(t, root+"/unexpected.txt")
 	markerPath := root + "/.vela.json"
 	raw := read(t, markerPath)
-	if err := os.Remove(markerPath); err != nil {
-		t.Fatal(err)
-	}
+	remove(t, markerPath)
 	run(t, s, id, "", "error")
 	if read(t, x.Local+"/verify") != "a real file" {
 		t.Fatal("lost local file")
 	}
-	// A new machine has no saved marker to compare. The rclone-authenticated
-	// value must bind both the folder identity and the declared mode.
-	for _, change := range []func(*marker){
-		func(b *marker) { b.Version = 99 }, func(b *marker) { b.ID = randomID() },
-		func(b *marker) { b.Mode = "files" }, func(b *marker) { b.Check = "" }, func(b *marker) { b.Check = "damaged" },
-	} {
+	// A new machine has no saved marker to compare. The copy must match
+	// the marker in the clear, and only the right password reads it.
+	wrong := func(why string, spec Spec, secret string) {
+		t.Helper()
+		ep, err := s.c.open(t.Context(), spec, secret, marker{})
+		if err == nil {
+			ep.close()
+		}
+		if !errors.Is(err, wrongPassword) {
+			t.Fatal(why, err)
+		}
+	}
+	for _, change := range []func(*marker){func(b *marker) { b.ID = randomID() }, func(b *marker) { b.Mode = "files" }} {
 		bad := m
 		change(&bad)
 		data, err := json.Marshal(bad)
@@ -136,20 +82,52 @@ func TestRootLayoutNamesAndSafety(t *testing.T) {
 		write(t, markerPath, string(data))
 		altered := x
 		altered.Crypt = bad.Mode
-		if ep, err := s.c.open(t.Context(), altered, pass, marker{}); err == nil {
-			ep.root.Close(t.Context())
-			t.Fatal("accepted altered recovery data")
-		}
+		wrong("accepted an altered marker", altered, pass)
 	}
 	write(t, markerPath, raw)
+	wrong("accepted a wrong password", x, "another folder password")
+	copied := read(t, root+"/.vela.json.bin")
+	remove(t, root+"/.vela.json.bin")
+	wrong("opened without the copy", x, pass)
+	write(t, root+"/.vela.json.bin", copied)
 	// The marker alone is not permission to remove the local copy.
 	for _, name := range []string{"data/user.txt.bin", "history/user.txt.bin", "verify.bin"} {
-		if err := os.Remove(root + "/" + name); err != nil {
-			t.Fatal(err)
-		}
+		remove(t, root+"/"+name)
 	}
 	run(t, s, id, "", "review")
 	if p := s.Plan(id); !p.Risk || len(p.Changes) != 3 || read(t, x.Local+"/verify") != "a real file" {
 		t.Fatal(p)
+	}
+}
+
+// A first run that stopped after the marker in the clear and before its
+// copy left a folder the next run finishes, keeping the folder's ID.
+func TestEncryptedMarkerConverges(t *testing.T) {
+	s, x, root := fixture(t)
+	x.Crypt = "full"
+	const pass = "current folder password"
+	write(t, x.Local+"/a.txt", "content")
+	id := add(t, s, x, pass)
+	if err := os.Mkdir(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	stopped := marker{ID: randomID(), Mode: "full"}
+	data, err := json.Marshal(stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, root+"/.vela.json", string(data))
+	run(t, s, id, "", "review")
+	run(t, s, id, s.Plan(id).Digest, "ok")
+	if s.tasks[id].Marker != stopped {
+		t.Fatal("marker", s.tasks[id].Marker)
+	}
+	ep, err := s.c.open(t.Context(), x, pass, stopped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ep.close()
+	if b, err := ep.data.Read(t.Context(), "a.txt", 64); err != nil || string(b) != "content" {
+		t.Fatal("upload", err)
 	}
 }

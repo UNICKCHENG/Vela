@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -150,13 +151,14 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	var empty Plan
 	run := time.Now().Format("20060102-150405") + "-" + randomID()[:12]
 	ctx = engine.Scope(ctx, run)
+	defer engine.EndScope(ctx)
 	ep, err := s.c.open(ctx, t.Spec, secret, t.Marker)
 	if err != nil {
 		return empty, err
 	}
-	defer ep.root.Close(ctx)
-	ep.writer = true
-	p, now, err := ep.plan(ctx, t, secret, s.conflictLabel())
+	defer ep.close()
+	label := s.conflictLabel()
+	p, now, err := ep.plan(ctx, t, secret, label)
 	if err != nil {
 		return empty, err
 	}
@@ -200,72 +202,150 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	if err = checkLocal(ctx, *t); err != nil {
 		return p, err
 	}
-	if err = s.apply(ctx, t, ep, now, p, run); err != nil {
-		return p, err
-	}
-	if err = s.journal(t.ID, Operation{Run: run, Phase: "verify", History: run}); err != nil {
-		return p, err
-	}
-	after, err := ep.snapshot(ctx, *t)
-	if err != nil {
-		return p, err
-	}
-	// Each transfer was checked against the backend's size and stored hash
-	// as it ran. Only the planned paths may have changed since the plan.
 	include, err := rules(t.Exclude)
 	if err != nil {
 		return p, err
 	}
-	if !consistent(now, after, p, include) {
-		return p, errChanged
+	// Every writing run starts and ends without staged downloads. One that
+	// stopped may have left some, which are fetched again.
+	if err = os.RemoveAll(staging(t)); err != nil {
+		return p, errHistoryDir
 	}
-	if ctx.Err() != nil {
-		return p, ctx.Err()
+	defer func() {
+		_ = os.RemoveAll(staging(t))
+		_ = os.Remove(filepath.Dir(staging(t)))
+	}()
+	defer s.track(ctx, t.ID)()
+	// A conflict whose local file changed after the plan is left as it is.
+	// The next pass plans it again, with what the earlier passes did
+	// recorded.
+	changes := p.Changes
+	for pass := 1; ; pass++ {
+		late, err := s.apply(ctx, t, ep, now, changes, run)
+		if err != nil {
+			return p, err
+		}
+		if err = s.journal(t.ID, Operation{Run: run, Phase: "verify", History: run}); err != nil {
+			return p, err
+		}
+		// Each transfer was checked against the backend's size and stored
+		// hash as it ran. Only the planned paths may have changed since
+		// the plan.
+		after, err := ep.snapshot(ctx, *t)
+		if err != nil {
+			return p, err
+		}
+		if len(late) == 0 && consistent(now, after, changes, include.Include) {
+			t.Base = &after
+			return p, ctx.Err()
+		}
+		if len(late) == 0 || Mobile || pass == 3 {
+			return p, errChanged
+		}
+		next, err := ep.followUp(ctx, t, now, after, changes, late, label, include.Include)
+		if err != nil {
+			return p, err
+		}
+		if next.Risk {
+			return p, errChanged
+		}
+		p.Changes = append(p.Changes, next.Changes...)
+		now, changes = after, next.Changes
+		s.mu.Lock()
+		s.tasks[t.ID].Total += next.Total
+		s.mu.Unlock()
 	}
-	t.Base = &after
-	return p, nil
 }
 
-// A conflict copy the rules exclude stays on this device, so neither
-// snapshot lists it.
-func consistent(before, after Snapshot, p Plan, include func(string) bool) bool {
-	// Only accept changes to the exact destination paths that were in the plan.
-	for _, x := range p.Changes {
+// landed applies changes to a copy of before the way a run should have,
+// with the records of the files the run wrote taken from after. It lists
+// the changes whose result after does not show.
+func landed(before, after Snapshot, changes []Change, include func(string) bool) (Snapshot, map[string]bool) {
+	want := Snapshot{Local: maps.Clone(before.Local), Remote: maps.Clone(before.Remote)}
+	missed := map[string]bool{}
+	for _, x := range changes {
 		switch x.Action {
 		case "up":
 			v, ok := after.Remote[x.Path]
 			if !ok || v.Size != x.Size {
-				return false
+				missed[x.Path] = true
+				continue
 			}
-			before.Remote[x.Path] = v
+			want.Remote[x.Path] = v
 		case "down":
 			v, ok := after.Local[x.Path]
 			if !ok || v.Size != x.Size {
-				return false
+				missed[x.Path] = true
+				continue
 			}
-			before.Local[x.Path] = v
+			want.Local[x.Path] = v
 		case "conflict":
 			got, ok := after.Local[x.Path]
 			if !ok || got.Size != before.Remote[x.Path].Size {
-				return false
+				missed[x.Path] = true
+				continue
 			}
+			// A conflict copy the rules exclude stays on this device, so
+			// neither snapshot lists it.
 			if include(x.Copy) {
 				mine, okLocal := after.Local[x.Copy]
 				sent, okRemote := after.Remote[x.Copy]
 				size := before.Local[x.Path].Size
 				if !okLocal || !okRemote || mine.Size != size || sent.Size != size {
-					return false
+					missed[x.Path] = true
+					continue
 				}
-				before.Local[x.Copy], before.Remote[x.Copy] = mine, sent
+				want.Local[x.Copy], want.Remote[x.Copy] = mine, sent
 			}
-			before.Local[x.Path] = got
+			want.Local[x.Path] = got
 		case "removeLocal":
-			delete(before.Local, x.Path)
+			delete(want.Local, x.Path)
 		case "removeRemote":
-			delete(before.Remote, x.Path)
+			delete(want.Remote, x.Path)
 		}
 	}
-	return digest(before) == digest(after)
+	return want, missed
+}
+
+// consistent reports whether only the planned paths changed, each as
+// planned.
+func consistent(before, after Snapshot, changes []Change, include func(string) bool) bool {
+	want, missed := landed(before, after, changes, include)
+	return len(missed) == 0 && digest(want) == digest(after)
+}
+
+// followUp plans again from what a pass left: every change that landed is
+// recorded as synced, and every other path keeps its last synced record,
+// so a late path, one the pass left alone, and a file changed during the
+// pass all show as changes against it.
+func (ep endpoint) followUp(ctx context.Context, t *Task, before, after Snapshot, changes []Change, late []string, label string, include func(string) bool) (Plan, error) {
+	base := Snapshot{Local: Tree{}, Remote: Tree{}}
+	if t.Base != nil {
+		base = Snapshot{Local: maps.Clone(t.Base.Local), Remote: maps.Clone(t.Base.Remote)}
+	}
+	want, missed := landed(before, after, changes, include)
+	for _, p := range late {
+		missed[p] = true
+	}
+	for _, x := range changes {
+		if missed[x.Path] {
+			continue
+		}
+		for _, k := range []string{x.Path, x.Copy} {
+			for _, side := range []struct{ base, want Tree }{{base.Local, want.Local}, {base.Remote, want.Remote}} {
+				if f, ok := side.want[k]; ok {
+					side.base[k] = f
+				} else {
+					delete(side.base, k)
+				}
+			}
+		}
+	}
+	p, err := compare(t.Spec, &base, after, label, ep.exists(ctx, t))
+	if err != nil {
+		return Plan{}, err
+	}
+	return ep.refine(ctx, after, p)
 }
 
 func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p Plan, now Snapshot, err error) {
@@ -289,8 +369,22 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
 		base = &Snapshot{}
 	}
+	p, err = compare(t.Spec, base, now, label, ep.exists(ctx, t))
+	if err != nil {
+		return Plan{}, now, err
+	}
+	if p, err = ep.refine(ctx, now, p); err != nil {
+		return Plan{}, now, err
+	}
+	p.Digest = digest([]any{p.Digest, ep.marker, ep.create})
+	return p, now, nil
+}
+
+// exists reports whether a name is stored on either side, including files
+// the rules leave out of the trees.
+func (ep endpoint) exists(ctx context.Context, t *Task) func(string) bool {
 	root := diskRoot(t.Local)
-	exists := func(name string) bool {
+	return func(name string) bool {
 		if root != "" {
 			if _, e := os.Lstat(filepath.Join(root, filepath.FromSlash(name))); !errors.Is(e, fs.ErrNotExist) {
 				return true
@@ -299,28 +393,28 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 		_, e := ep.data.Stat(ctx, name)
 		return !errors.Is(e, missing)
 	}
-	p, err = compare(t.Spec, base, now, label, exists)
-	if err != nil {
-		return Plan{}, now, err
-	}
+}
+
+// refine keeps a mobile plan to additions, and records content that is
+// the same on both sides instead of copying it.
+func (ep endpoint) refine(ctx context.Context, now Snapshot, p Plan) (Plan, error) {
 	if Mobile {
 		var additions []Change
 		for _, x := range p.Changes {
 			if strings.HasPrefix(x.Action, "remove") {
-				return Plan{}, now, engine.ErrUnsafe
+				return Plan{}, engine.ErrUnsafe
 			}
 			if !x.Replace {
 				additions = append(additions, x)
 				continue
 			}
 			if verify(ctx, ep.local, ep.data, []string{x.Path}) != nil {
-				return Plan{}, now, errMobileReplace
+				return Plan{}, errMobileReplace
 			}
 			p.Total -= x.Size
 		}
 		p.Changes = additions
 	}
-	// Content that is the same on both sides is recorded, not copied.
 	changes := p.Changes[:0]
 	for _, x := range p.Changes {
 		if x.Action == "conflict" && now.Local[x.Path].Size == now.Remote[x.Path].Size {
@@ -330,12 +424,11 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 				continue
 			}
 			if !errors.Is(e, engine.ErrChanged) {
-				return Plan{}, now, e
+				return Plan{}, e
 			}
 		}
 		changes = append(changes, x)
 	}
 	p.Changes = changes
-	p.Digest = digest([]any{p.Digest, ep.marker, ep.create})
-	return p, now, nil
+	return p, nil
 }

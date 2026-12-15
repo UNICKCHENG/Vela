@@ -5,7 +5,6 @@ package l10n
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"maps"
 	"os"
@@ -36,31 +35,12 @@ func New(key, text string) Message {
 // Keys returns the key of every registered message, sorted.
 func Keys() []string { return slices.Sorted(maps.Keys(english)) }
 
-// Known reports whether New registered m's key. A message read from an
-// old task file may hold text instead.
-func (m Message) Known() bool {
-	_, ok := english[m.Key]
-	return ok
-}
-
 func (m Message) Error() string { return english[m.Key] }
 
 // Count returns m with n for its {count}.
 func (m Message) Count(n int) Message {
 	m.N = n
 	return m
-}
-
-// UnmarshalJSON also reads a string, as task files saved before 2026-12
-// hold the message text. The text becomes the Key, which is not Known.
-func (m *Message) UnmarshalJSON(b []byte) error {
-	var text string
-	if json.Unmarshal(b, &text) == nil {
-		*m = Message{Key: text}
-		return nil
-	}
-	type plain Message
-	return json.Unmarshal(b, (*plain)(m))
 }
 
 // Messages for errors from outside Vela. Their text can hold paths or

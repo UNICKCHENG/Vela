@@ -102,16 +102,16 @@ func (a *Accounts) Add(p Profiles) error {
 }
 
 func (a *Accounts) Clear() { a.mu.Lock(); a.pass = ""; a.mu.Unlock() }
-func (a *Accounts) Open(ctx context.Context, name string) (Volume, error) {
+func (a *Accounts) Open(ctx context.Context, name string) (*Remote, error) {
 	a.mu.Lock()
 	p, e := a.read()
 	a.mu.Unlock()
 	if e != nil {
-		return Volume{}, e
+		return nil, e
 	}
 	m := p[name]
 	if m == nil {
-		return Volume{}, ErrUnsupported
+		return nil, ErrUnsupported
 	}
 	var cryptMap map[string]string
 	var prefix string
@@ -145,16 +145,12 @@ func (a *Accounts) Open(ctx context.Context, name string) (Volume, error) {
 			oldToken = v
 		}
 	}
-	v, e := connect(ctx, kind, root, m, save)
+	r, e := connect(ctx, kind, root, m, save)
 	if e != nil {
-		return Volume{}, e
+		return nil, e
 	}
 	if cryptMap != nil {
-		wrapped, err := v.Sub(prefix).wrapped(cryptMap)
-		if err != nil {
-			v.Close(ctx)
-		}
-		return wrapped, err
+		r.layer, r.under = cryptMap, prefix
 	}
-	return v, nil
+	return r, nil
 }

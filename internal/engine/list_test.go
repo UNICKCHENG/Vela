@@ -46,27 +46,33 @@ func TestListMarksEntriesItCannotSync(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	v, err := connect(t.Context(), "local", dir, nil, nil)
+	ri, m, err := options("local", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v.backend = listing{v.backend}
-	for _, include := range []func(string) bool{nil, func(string) bool { return true }} {
-		rows, err := v.List(t.Context(), "", include)
-		if err != nil {
-			t.Fatal(err)
+	r := newRemote("test", dir, func(ctx context.Context, name, root string) (fs.Fs, error) {
+		f, err := ri.NewFs(ctx, name, root, m)
+		return listing{f}, err
+	})
+	defer r.Close()
+	v, err := r.Folder(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := v.List(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var skip, keep []string
+	for _, r := range rows {
+		if r.Skip {
+			skip = append(skip, r.Path)
+		} else {
+			keep = append(keep, r.Path)
 		}
-		var skip, keep []string
-		for _, r := range rows {
-			if r.Skip {
-				skip = append(skip, r.Path)
-			} else {
-				keep = append(keep, r.Path)
-			}
-		}
-		slices.Sort(skip)
-		if !slices.Equal(skip, []string{"folder", "twice.txt", "unsized.bin"}) || !slices.Equal(keep, []string{"plain.txt"}) {
-			t.Fatal(skip, keep)
-		}
+	}
+	slices.Sort(skip)
+	if !slices.Equal(skip, []string{"folder", "twice.txt", "unsized.bin"}) || !slices.Equal(keep, []string{"plain.txt"}) {
+		t.Fatal(skip, keep)
 	}
 }

@@ -213,12 +213,20 @@ func TestEncryptedCloudHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ep.root.Close(ctx)
-	runs, err := ep.backup.List(ctx, "", nil)
+	defer ep.close()
+	top, err := ep.history(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := top.List(ctx, "")
 	if err != nil || len(runs) != 1 {
 		t.Fatal("history", err)
 	}
-	before, err := ep.backup.Sub(runs[0].Path).Read(ctx, "file", 128)
+	h, err := ep.history(ctx, runs[0].Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := h.Read(ctx, "file", 128)
 	if err != nil || string(before) != "first" {
 		t.Fatal("encrypted backup", err)
 	}

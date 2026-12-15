@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/rclone/rclone/fs/config/obscure"
 )
@@ -35,12 +34,16 @@ func TestExistingCryptRemote(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer vol.Close(t.Context())
-	data, err := vol.Read(t.Context(), x.Remote+"/sample.txt", 128)
+	defer vol.Close()
+	dir, err := vol.Folder(t.Context(), x.Remote)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := dir.Read(t.Context(), "sample.txt", 128)
 	if err != nil || string(data) != "local fixture" {
 		t.Fatal("cannot decrypt upload", err)
 	}
-	if err = vol.Put(t.Context(), x.Remote+"/from-cloud.txt", strings.NewReader("remote fixture"), 14, time.Now(), nil, nil); err != nil {
+	if err = dir.Write(t.Context(), "from-cloud.txt", []byte("remote fixture")); err != nil {
 		t.Fatal(err)
 	}
 	run(t, s, id, "", "ok")

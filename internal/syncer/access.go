@@ -2,26 +2,13 @@ package syncer
 
 import (
 	"context"
-	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"time"
-
-	"vela/internal/engine"
 )
 
 const Mobile = runtime.GOOS == "ios" || runtime.GOOS == "android"
-
-type directory interface {
-	List(context.Context, string, func(string) bool) ([]engine.Entry, error)
-	Stat(context.Context, string) (engine.Entry, error)
-	Open(context.Context, string) (io.ReadCloser, error)
-	Put(context.Context, string, io.Reader, int64, time.Time, func(int64), func() error) error
-	Remove(context.Context, string) error
-	Sum(context.Context, string) (string, error)
-}
 
 func validLocal(root string) bool {
 	switch runtime.GOOS {

@@ -66,9 +66,11 @@ func TestS3EndToEnd(t *testing.T) {
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
+	const pass = "test folder only"
 	backend := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: addr})
 	var denied atomic.Bool
-	// Count object downloads other than the small folder marker.
+	// Count object downloads other than the folder marker and its copy.
+	markerCopy := storedName(t, pass, "full", markerName)
 	var downloads atomic.Int64
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if denied.Load() {
@@ -77,7 +79,7 @@ func TestS3EndToEnd(t *testing.T) {
 		}
 		key, inBucket := strings.CutPrefix(r.URL.Path, "/vela-bucket/")
 		q := r.URL.Query()
-		if r.Method == http.MethodGet && inBucket && key != "" && path.Base(key) != markerName && !q.Has("prefix") && !q.Has("list-type") {
+		if r.Method == http.MethodGet && inBucket && key != "" && path.Base(key) != markerName && path.Base(key) != markerCopy && !q.Has("prefix") && !q.Has("list-type") {
 			downloads.Add(1)
 		}
 		backend.ServeHTTP(w, r)
@@ -118,12 +120,11 @@ func TestS3EndToEnd(t *testing.T) {
 	if buckets, err := s.Folders(ctx, "Lab", ""); err != nil || len(buckets) != 1 || buckets[0] != "vela-bucket" {
 		t.Fatal("list", buckets, err)
 	}
-	const pass = "test folder only"
 	x := Spec{Name: "Lab", Local: local, Cloud: "Lab", Remote: "vela-bucket/Photos", Direction: "both", Crypt: "full", Frequency: Manual}
 	bucket := x
 	bucket.Remote = "vela-bucket"
 	if ep, err := s.c.open(ctx, bucket, pass, marker{}); err == nil {
-		ep.root.Close(ctx)
+		ep.close()
 		t.Fatal("history must stay inside the selected bucket")
 	}
 	write(t, filepath.Join(local, "旅行.txt"), "first")
@@ -220,4 +221,25 @@ func TestS3EndToEnd(t *testing.T) {
 	if st := s.Statuses(); slices.ContainsFunc(st, func(v Status) bool { return v.Skipped != nil }) {
 		t.Fatal("skipped an encodable name")
 	}
+}
+
+// storedName is the name rclone's crypt stores name under with pass in mode.
+func storedName(t *testing.T, pass, mode, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	d := engine.Disk()
+	defer d.Close()
+	k, err := engine.NewKey(pass, mode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := d.Encrypted(t.Context(), filepath.ToSlash(dir), "", k)
+	if err == nil {
+		err = v.Write(t.Context(), name, nil)
+	}
+	entries, _ := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 {
+		t.Fatal(entries, err)
+	}
+	return entries[0].Name()
 }

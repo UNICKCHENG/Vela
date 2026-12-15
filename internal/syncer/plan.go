@@ -62,6 +62,9 @@ func digest(v any) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
+// same reports whether a and b are one version, as rclone compares files:
+// by a hash both hold, otherwise by size and modification time. A value
+// that is missing on both sides matches nothing.
 func same(a, b File) bool {
 	if a.Size != b.Size {
 		return false
@@ -71,7 +74,7 @@ func same(a, b File) bool {
 			return v == b.Hashes[k]
 		}
 	}
-	return a.ModTime == b.ModTime
+	return a.ModTime != "" && a.ModTime == b.ModTime
 }
 
 // exists reports whether a name is stored on either side, including files

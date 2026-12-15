@@ -115,7 +115,6 @@ func New(config, home string) (*Service, error) {
 		if err == nil {
 			err = json.Unmarshal(b, &t)
 		}
-		t.upgrade()
 		if err != nil || t.ID+".json" != item.Name() || len(t.ID) != 32 || validate(t.Spec) != nil {
 			f.Close()
 			return nil, errCorrupt
@@ -124,7 +123,6 @@ func New(config, home string) (*Service, error) {
 			f.Close()
 			return nil, errSavedOverlap
 		}
-		t.Base.dropStamps()
 		if s.interrupted(t.ID) || t.State == "run" || t.State == "review" {
 			t.State = "pause"
 			t.Message = interrupted
@@ -133,19 +131,6 @@ func New(config, home string) (*Service, error) {
 		s.tasks[t.ID] = &t
 	}
 	return s, nil
-}
-
-// dropStamps converts local times saved before 2026-12 as "mtime/stamp",
-// where the stamp held inode and ctime, to plain mtime. It is a no-op on
-// current data, so loading twice gives the same baseline.
-func (n *Snapshot) dropStamps() {
-	if n == nil {
-		return
-	}
-	for k, f := range n.Local {
-		f.ModTime, _, _ = strings.Cut(f.ModTime, "/")
-		n.Local[k] = f
-	}
 }
 
 // SetConflictLabel sets the word that names conflict copies, in the

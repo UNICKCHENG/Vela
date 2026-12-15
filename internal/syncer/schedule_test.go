@@ -3,7 +3,6 @@ package syncer
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -45,12 +44,7 @@ func TestCustomFrequency(t *testing.T) {
 	if err := os.Mkdir(saved, 0700); err != nil {
 		t.Fatal(err)
 	}
-	// Versions before 2026-12 also stored per-day counts for a heatmap.
-	old := strings.Replace(read(t, filepath.Join(s.home, id+".json")), `"Locked"`, `"Activity":{"Days":{"2026-12-01":3}},"Locked"`, 1)
-	if !strings.Contains(old, "Activity") {
-		t.Fatal("fixture")
-	}
-	write(t, filepath.Join(saved, id+".json"), old)
+	write(t, filepath.Join(saved, id+".json"), read(t, filepath.Join(s.home, id+".json")))
 	fresh, err := New(s.c.File, saved)
 	if err != nil {
 		t.Fatal(err)
@@ -58,12 +52,6 @@ func TestCustomFrequency(t *testing.T) {
 	defer fresh.Close()
 	if state := fresh.Statuses()[0]; state.Frequency != "7m" {
 		t.Fatal("did not persist")
-	}
-	if err := fresh.Edit(id, "", "7m"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(read(t, filepath.Join(saved, id+".json")), "Activity") {
-		t.Fatal("kept heatmap data")
 	}
 	if err := s.Pause(id); err != nil {
 		t.Fatal(err)

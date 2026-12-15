@@ -36,14 +36,14 @@ var systemFiles = []string{
 	"~$*", "~WRL*.tmp", "~WRD*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini",
 }
 
-// rules reports whether a path syncs: it is neither a system file nor
+// rules decide whether a path syncs: it is neither a system file nor
 // excluded by the folder's own patterns.
-func rules(exclude string) (func(string) bool, error) {
-	include, err := engine.Exclusions(strings.Join(systemFiles, ",") + "," + exclude)
+func rules(exclude string) (engine.Rules, error) {
+	r, err := engine.NewRules(strings.Join(systemFiles, ",") + "," + exclude)
 	if err != nil {
-		return nil, errExcludes
+		return engine.Rules{}, errExcludes
 	}
-	return include, nil
+	return r, nil
 }
 
 func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
@@ -55,25 +55,19 @@ func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	if err != nil {
 		return n, err
 	}
-	skip, err := unlisted(ctx, diskRoot(t.Local), include)
+	skip, err := unlisted(ctx, diskRoot(t.Local), include.Include)
 	if err != nil {
 		return n, err
 	}
-	// A part file left by a crashed download is never synced. Only a run
-	// that holds the writer slot knows none is live and removes it.
-	part := func(string) {}
-	if ep.writer {
-		part = func(p string) { _ = ep.local.Remove(ctx, p) }
-	}
-	n.Local, err = scan(ctx, ep.local, false, include, skip, part)
+	n.Local, err = scan(ctx, ep.local, false, include, skip)
 	if err != nil {
 		return n, err
 	}
 	if ep.create && t.Crypt != "" {
 		n.Remote = Tree{}
 	} else {
-		n.Remote, err = scan(ctx, ep.data, t.Crypt == "", include, skip, nil)
-		if errors.Is(err, missing) && (ep.create || t.Crypt != "" && ep.marker.Version == legacyLayout && t.Base == nil) {
+		n.Remote, err = scan(ctx, ep.data, true, include, skip)
+		if errors.Is(err, missing) && ep.create {
 			n.Remote, err = Tree{}, nil
 		}
 		if err != nil {
@@ -172,57 +166,79 @@ func fileInfo(row engine.Entry) (File, error) {
 	return File{Size: row.Size, ModTime: row.ModTime, Hashes: row.Hashes}, nil
 }
 
-// part is set only for the local side. It receives each download part
-// file, which is then left out of the tree. An entry that cannot be synced
-// is added to skip, and a path already in skip is not listed.
-func scan(ctx context.Context, vol directory, plain bool, include func(string) bool, skip skips, part func(string)) (Tree, error) {
+// scan lists a folder's files with rclone's walk, without the marker at
+// the root of a marked one, nor the part file of an upload rclone is
+// still writing. An entry that cannot be synced is added to skip, and so
+// is the topmost folder of a path with a name that cannot.
+func scan(ctx context.Context, v engine.Folder, marked bool, include engine.Rules, skip skips) (Tree, error) {
 	tree := Tree{}
-	// Filter before the engine asks the backend about each file.
-	wanted := func(p string) bool {
-		return !(plain && p == markerName) && include(p) && !skip[p]
-	}
-	pending := []string{""}
-	for len(pending) > 0 {
-		dir := pending[len(pending)-1]
-		pending = pending[:len(pending)-1]
-		rows, e := vol.List(ctx, dir, wanted)
-		if e != nil {
-			// A child vanishing during a listing does not mean the root is empty.
-			if dir != "" && errors.Is(e, missing) {
-				return nil, engine.ErrChanged
-			}
-			return nil, e
+	// Paths found here join skip when the scan ends.
+	found := skips{}
+	seen := map[string]bool{}
+	err := v.Walk(ctx, include, func(r engine.Entry) error {
+		if engine.IsPart(path.Base(r.Path)) {
+			return nil
 		}
-		for _, r := range rows {
-			if part != nil && !r.IsDir && strings.HasPrefix(path.Base(r.Path), engine.PartPrefix) {
-				part(r.Path)
-				continue
-			}
-			if r.Skip || !validPath(r.Path) || !engine.Plain(path.Base(r.Path)) {
-				skip[r.Path] = true
-				continue
-			}
-			if r.IsDir {
-				pending = append(pending, r.Path)
-				continue
-			}
+		if marked && r.Path == markerName {
+			return nil
+		}
+		// Google Drive allows several items with one name. None of them
+		// can be told apart, so the name is skipped.
+		if seen[r.Path] {
+			found[r.Path] = true
+			return nil
+		}
+		seen[r.Path] = true
+		if bad := unsafeName(r.Path); bad != "" {
+			found[bad] = true
+			return nil
+		}
+		if r.Skip {
+			found[r.Path] = true
+		} else if !r.IsDir {
 			tree[r.Path] = File{Size: r.Size, ModTime: r.ModTime, Hashes: r.Hashes}
 		}
+		return nil
+	})
+	// A folder that vanishes during a listing does not mean the root is
+	// missing.
+	if errors.Is(err, missing) {
+		if _, e := v.List(ctx, ""); e == nil {
+			err = engine.ErrChanged
+		}
 	}
+	if err != nil {
+		return nil, err
+	}
+	for k := range found {
+		delete(tree, k)
+	}
+	maps.Copy(skip, found)
 	return tree, ctx.Err()
 }
 
-func verify(ctx context.Context, a, b directory, names []string) error {
+// unsafeName returns the shortest part of p that names an entry Vela
+// cannot sync, or "" when there is none.
+func unsafeName(p string) string {
+	for i := 0; i <= len(p); i++ {
+		if i == len(p) || p[i] == '/' {
+			if !validPath(p[:i]) || !engine.Plain(path.Base(p[:i])) {
+				return p[:i]
+			}
+		}
+	}
+	return ""
+}
+
+// verify reads both copies of each name and reports ErrChanged when one
+// differs.
+func verify(ctx context.Context, a, b engine.Folder, names []string) error {
 	for _, name := range names {
-		x, e := a.Sum(ctx, name)
+		same, e := engine.Same(ctx, a, b, name)
 		if e != nil {
 			return e
 		}
-		y, e := b.Sum(ctx, name)
-		if e != nil {
-			return e
-		}
-		if x != y {
+		if !same {
 			return engine.ErrChanged
 		}
 	}

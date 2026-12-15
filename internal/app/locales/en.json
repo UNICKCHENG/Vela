@@ -185,7 +185,6 @@
   "transferring": "Transferring and verifying",
   "saveID": "Cannot save folder identifier",
   "changed": "Folders changed during transfer. The previous baseline was kept. Check again.",
-  "verifyFailed": "Verification failed. The last sync record was kept.",
   "localChanged": "Local files changed. Check again.",
   "privateState": "Only the current user may access the task folder",
   "alreadyRunning": "Vela is already running",

@@ -185,7 +185,6 @@
   "transferring": "正在傳輸並驗證",
   "saveID": "無法儲存檔案夾識別碼",
   "changed": "傳輸期間檔案夾有變動，未更新基準，請重新檢查",
-  "verifyFailed": "內容驗證失敗，已保留上次同步記錄",
   "localChanged": "本機檔案已變更，請重新檢查",
   "privateState": "作業檔案夾必須為目前使用者私有",
   "alreadyRunning": "Vela 已在執行",

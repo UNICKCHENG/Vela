@@ -3,6 +3,7 @@
 package syncer
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,8 +37,13 @@ func TestStandaloneRclone(t *testing.T) {
 			dest := filepath.Join(dir, "plain")
 			cli("copy", "Vela-Photos:", dest)
 			entries, err := os.ReadDir(dest)
-			if err != nil || len(entries) != 1 || read(t, filepath.Join(dest, "旅行.txt")) != "original" {
-				t.Fatal("restore failed")
+			if err != nil || len(entries) != 2 || read(t, filepath.Join(dest, "旅行.txt")) != "original" {
+				t.Fatal("restore failed", entries, err)
+			}
+			// The marker's copy in the crypt tree is an ordinary file that
+			// rclone decrypts to the marker in the clear.
+			if m, _ := json.Marshal(s.tasks[id].Marker); read(t, filepath.Join(dest, markerName)) != string(m) {
+				t.Fatal("marker copy", read(t, filepath.Join(dest, markerName)))
 			}
 			write(t, filepath.Join(dest, "new.txt"), "from standalone rclone")
 			cli("copyto", filepath.Join(dest, "new.txt"), "Vela-Photos:new.txt")
@@ -74,8 +80,12 @@ func TestStandaloneRclone(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer v.Close(t.Context())
-			b, err := v.Read(t.Context(), "new.txt", 64)
+			defer v.Close()
+			top, err := v.Folder(t.Context(), "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := top.Read(t.Context(), "new.txt", 64)
 			if err != nil || string(b) != "from standalone rclone" {
 				t.Fatal("reverse read", err)
 			}

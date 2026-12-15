@@ -36,12 +36,8 @@ func TestJSON(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got Message
-		if err = json.Unmarshal(b, &got); err != nil || got != m || got.Known() != (m.Key != "") {
+		if err = json.Unmarshal(b, &got); err != nil || got != m {
 			t.Errorf("%s read back as %v, %v", b, got, err)
 		}
-	}
-	var old Message
-	if err := json.Unmarshal([]byte(`"校验完成"`), &old); err != nil || old.Key != "校验完成" || old.Known() {
-		t.Errorf("text from an old task file: %v, %v", old, err)
 	}
 }

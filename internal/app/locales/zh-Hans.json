@@ -185,7 +185,6 @@
   "transferring": "正在传输并校验",
   "saveID": "无法保存文件夹标识",
   "changed": "传输期间文件夹有变动，未更新基线，请重新检查",
-  "verifyFailed": "内容校验未通过，已保留上次同步记录",
   "localChanged": "本地文件已变化，请重新检查",
   "privateState": "任务文件夹必须为当前用户私有",
   "alreadyRunning": "Vela 已在运行",

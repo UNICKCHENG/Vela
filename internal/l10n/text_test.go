@@ -12,10 +12,9 @@ import (
 )
 
 // User-visible text lives in internal/app/locales, never in Go code. Only
-// the names of the languages and the table that reads tasks saved before
-// 2026-12 may hold Han characters.
+// the names of the languages may hold Han characters.
 func TestNoHanText(t *testing.T) {
-	allowed := map[string]bool{"languageNames": true, "legacySchedules": true, "legacyMessages": true, "legacyVerified": true}
+	allowed := map[string]bool{"languageNames": true}
 	files, err := filepath.Glob("../*/*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatal("no sources", err)

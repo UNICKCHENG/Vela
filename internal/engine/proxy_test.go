@@ -38,8 +38,12 @@ func TestConnectUsesProxySetting(t *testing.T) {
 		if err != nil {
 			return nil, err
 		}
-		defer v.Close(ctx)
-		return v.Sub("bucket").List(ctx, "", nil)
+		defer v.Close()
+		f, err := v.Folder(ctx, "bucket")
+		if err != nil {
+			return nil, err
+		}
+		return f.List(ctx, "")
 	}
 
 	custom, err := proxy.Parse(proxy.ModeCustom, server.URL)

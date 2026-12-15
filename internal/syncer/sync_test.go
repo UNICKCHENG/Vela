@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func write(t *testing.T, p, v string) {
+func write(t testing.TB, p, v string) {
 	t.Helper()
 	if err := os.WriteFile(p, []byte(v), 0600); err != nil {
 		t.Fatal(err)
@@ -44,7 +44,7 @@ func fixture(t *testing.T) (*Service, Spec, string) {
 	return s, Spec{Local: local, Cloud: "test", Remote: "remote", Direction: "both", Frequency: Manual}, cloud + "/remote"
 }
 
-func run(t *testing.T, s *Service, id, approval, want string) {
+func run(t testing.TB, s *Service, id, approval, want string) {
 	t.Helper()
 	if err := s.Start(id, "", approval); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func run(t *testing.T, s *Service, id, approval, want string) {
 	}
 }
 
-func add(t *testing.T, s *Service, spec Spec, pass string) string {
+func add(t testing.TB, s *Service, spec Spec, pass string) string {
 	t.Helper()
 	id, err := s.Add(t.Context(), spec, pass)
 	if err != nil {
@@ -266,10 +266,11 @@ func TestResumeFirstVerifiedSubset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer ep.close()
 	if err = ep.initialize(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	s.tasks[id].Marker = marker{Version: 1, ID: id}
+	s.tasks[id].Marker = marker{ID: id}
 	write(t, r+"/a", "content")
 	run(t, s, id, "", "review")
 	p := s.Plan(id)

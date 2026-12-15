@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"errors"
+	"path"
 	"path/filepath"
 	"slices"
 
@@ -114,15 +115,19 @@ func (s *Service) Folders(ctx context.Context, name, dir string) ([]string, erro
 	if e != nil {
 		return nil, e
 	}
-	defer v.Close(ctx)
-	rows, e := v.Sub(dir).List(ctx, "", nil)
+	defer v.Close()
+	top, e := v.Folder(ctx, "")
+	if e != nil {
+		return nil, e
+	}
+	rows, e := top.List(ctx, dir)
 	if e != nil {
 		return nil, e
 	}
 	var out []string
 	for _, r := range rows {
 		if r.IsDir && !r.Skip && validPath(r.Path) {
-			out = append(out, r.Path)
+			out = append(out, path.Base(r.Path))
 		}
 	}
 	slices.Sort(out)
@@ -137,8 +142,16 @@ func (s *Service) Inspect(ctx context.Context, name, dir string) (string, error)
 	if e != nil {
 		return "", e
 	}
-	defer v.Close(ctx)
-	m, empty, e := inspect(ctx, v.Sub(dir))
+	defer v.Close()
+	root, e := v.Folder(ctx, dir)
+	if e != nil && !errors.Is(e, missing) {
+		return "", e
+	}
+	var m marker
+	empty := true
+	if e == nil {
+		m, empty, e = inspect(ctx, root)
+	}
 	if errors.Is(e, missing) {
 		return "new", nil
 	}

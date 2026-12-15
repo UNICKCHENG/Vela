@@ -38,7 +38,7 @@ func expected(tree Tree, p string) *File {
 	return nil
 }
 
-func recheck(ctx context.Context, v directory, p string, want *File) error {
+func recheck(ctx context.Context, v engine.Folder, p string, want *File) error {
 	row, e := v.Stat(ctx, p)
 	if errors.Is(e, missing) && want == nil {
 		return nil
@@ -59,192 +59,181 @@ func recheck(ctx context.Context, v directory, p string, want *File) error {
 	return nil
 }
 
-func copyFile(ctx context.Context, src, dst directory, p string, f File, progress func(int64), ready func() error) error {
-	r, e := src.Open(ctx, p)
-	if e != nil {
-		return e
-	}
-	defer r.Close()
-	when, e := time.Parse(time.RFC3339Nano, f.ModTime)
-	if e != nil {
-		return engine.ErrChanged
-	}
-	return dst.Put(ctx, p, r, f.Size, when, progress, ready)
+// staging is the folder a task's downloads land in before they move into
+// the local folder, beside the task's history on the same volume.
+func staging(t *Task) string {
+	return filepath.Join(filepath.Dir(diskRoot(t.Local)), ".vela-staging", t.ID)
 }
 
-func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot, plan Plan, run string) error {
+// apply runs one pass of changes as rclone batches, the way rclone bisync
+// does: conflicting local files move aside, one copy uploads and one
+// downloads, then the removals. Whatever file a batch replaces or removes
+// moves to the run's history first, as with rclone's --backup-dir, even
+// one that changed after the plan. Downloads land in staging and move in
+// by rename as rclone move does, so a file saved during a download moves
+// to history too. apply returns the conflicts it left alone because their
+// local file changed after the plan.
+func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot, changes []Change, run string) ([]string, error) {
 	root := diskRoot(t.Local)
 	include, err := rules(t.Exclude)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	var done int64
-	last := time.Now()
-	progress := func(delta int64) {
-		done += delta
-		if time.Since(last) < 200*time.Millisecond {
-			return
-		}
-		last = time.Now()
-		s.mu.Lock()
-		s.tasks[t.ID].Done = min(done, plan.Total)
-		s.mu.Unlock()
-		s.changed()
+	if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
+		return nil, errReplaced
 	}
-	// Journal bounded batches of additions before the first byte. Operations
-	// that can replace or remove a file get individual backup and write records.
-	operation := func(change Change) Operation {
-		return Operation{Run: run, Path: change.Path, Action: change.Action, Local: expected(now.Local, change.Path), Remote: expected(now.Remote, change.Path), Phase: "write"}
+	var up, down, removeRemote, removeLocal []string
+	var conflicts []Change
+	var ops []Operation
+	replace := false
+	for _, x := range changes {
+		p := x.Path
+		op := Operation{Run: run, Path: p, Action: x.Action, Local: expected(now.Local, p), Remote: expected(now.Remote, p), Phase: "write"}
+		switch x.Action {
+		case "up", "removeRemote":
+			replace = replace || op.Remote != nil
+			if x.Action == "up" {
+				up = append(up, p)
+			} else {
+				removeRemote = append(removeRemote, p)
+			}
+			if op.Remote != nil {
+				op.History = run + "/" + p
+			}
+		case "down", "removeLocal":
+			replace = replace || op.Local != nil
+			if x.Action == "down" {
+				down = append(down, p)
+			} else {
+				removeLocal = append(removeLocal, p)
+			}
+			if op.Local != nil {
+				op.History = filepath.Join(filepath.Dir(root), ".vela-history", t.ID, run, filepath.FromSlash(p))
+			}
+		case "conflict":
+			// Keep both versions and replace nothing: the local file moves
+			// to the copy's name and uploads unless the rules exclude that
+			// name, then the cloud file downloads to the free path. A run
+			// that stops between these steps leaves a deletion against a
+			// change plus a new file, which the next plan finishes.
+			conflicts = append(conflicts, x)
+		}
+		if e := checkParents(root, p); e != nil {
+			return nil, e
+		}
+		ops = append(ops, op)
 	}
-	recorded := 0
-	for i, change := range plan.Changes {
-		if ctx.Err() != nil {
-			return ctx.Err()
+	if Mobile && (replace || len(conflicts) > 0) {
+		return nil, engine.ErrUnsafe
+	}
+	toCloud := len(up) > 0 || len(removeRemote) > 0 || len(conflicts) > 0
+	if toCloud && ep.marker.ID != "" {
+		if m, e := readMarker(ctx, ep.root); e != nil || m != ep.marker {
+			return nil, errCloudChanged
 		}
-		p := change.Path
-		op := operation(change)
-		dstLocal := change.Action == "down" || change.Action == "removeLocal"
-		var src, dst directory = ep.local, ep.data
-		bak := ep.backup.Sub(run)
-		from, old := op.Local, op.Remote
-		if dstLocal {
-			src, dst = dst, src
-			from, old = old, from
-		}
-		localIs := func(want *File) error {
-			if id, e := localID(ctx, t.Local); e != nil || id != t.LocalID {
-				return errReplaced
-			}
-			if e := checkParents(root, p); e != nil {
-				return e
-			}
-			return recheck(ctx, ep.local, p, want)
-		}
-		local := func() error { return localIs(op.Local) }
-		check := func() error {
-			if e := local(); e != nil {
-				return e
-			}
-			return recheck(ctx, ep.data, p, op.Remote)
-		}
-		if e := check(); e != nil {
-			return e
-		}
-		if change.Action == "conflict" {
-			// Keep both versions and replace nothing: move the local file
-			// aside, upload it as a new file unless the rules exclude its
-			// name, then download the cloud file to the free path. A run that stops between these steps leaves
-			// a deletion against a change plus a new file, which the next
-			// plan finishes.
-			if e := s.journal(t.ID, op); e != nil {
-				return e
-			}
-			if e := renameNew(root, p, change.Copy); e != nil {
-				return e
-			}
-			if include(change.Copy) {
-				if e := recheck(ctx, ep.data, change.Copy, nil); e != nil {
-					return e
-				}
-				if e := copyFile(ctx, ep.local, ep.data, change.Copy, *op.Local, progress, nil); e != nil {
-					return e
-				}
-			}
-			if e := copyFile(ctx, ep.data, ep.local, p, *op.Remote, progress, func() error { return localIs(nil) }); e != nil {
-				return e
-			}
+	}
+	if e := s.journal(t.ID, ops...); e != nil {
+		return nil, e
+	}
+	var late []string
+	for _, x := range conflicts {
+		e := recheck(ctx, ep.local, x.Path, expected(now.Local, x.Path))
+		if errors.Is(e, engine.ErrChanged) {
+			late = append(late, x.Path)
 			continue
 		}
-		if old != nil {
-			if Mobile {
-				return engine.ErrUnsafe
-			}
-			op.History = run + "/" + p
-			if dstLocal {
-				localBackup := filepath.Join(filepath.Dir(root), ".vela-history", t.ID, run)
-				if e := secureBackup(localBackup); e != nil {
-					return e
-				}
-				var e error
-				bak, e = engine.Local(ctx, localBackup)
-				if e != nil {
-					return e
-				}
-				op.History = filepath.Join(localBackup, filepath.FromSlash(p))
-			}
-			op.Phase = "backup"
-			if e := s.journal(t.ID, op); e != nil {
-				return e
-			}
-			if e := recheck(ctx, bak, p, nil); e != nil {
-				return e
-			}
-			var backupErr error
-			if dstLocal {
-				backupErr = copyFile(ctx, dst, bak, p, *old, nil, nil)
-				if backupErr == nil {
-					// Both copies are on this disk.
-					backupErr = verify(ctx, dst, bak, []string{p})
-				}
-			} else {
-				// rclone compares size and stored hash of both objects.
-				backupErr = ep.data.CopyHistory(ctx, bak, p)
-			}
-			if backupErr != nil {
-				return backupErr
-			}
-			op.Phase = "write"
-			if e := s.journal(t.ID, op); e != nil {
-				return e
-			}
-			if ep.marker.ID != "" {
-				m, e := readMarker(ctx, ep.root)
-				if e != nil || m != ep.marker {
-					return errCloudChanged
-				}
-			}
-			if e := check(); e != nil {
-				return e
-			}
-		} else if i >= recorded {
-			batch := make([]Operation, 0, 128)
-			for _, x := range plan.Changes[i:min(i+128, len(plan.Changes))] {
-				if x.Replace || x.Action != "up" && x.Action != "down" {
-					break
-				}
-				batch = append(batch, operation(x))
-			}
-			if len(batch) == 0 {
-				return engine.ErrChanged
-			}
-			if e := s.journal(t.ID, batch...); e != nil {
-				return e
-			}
-			recorded = i + len(batch)
+		if e == nil {
+			e = renameNew(root, x.Path, x.Copy)
 		}
-		if strings.HasPrefix(change.Action, "remove") {
-			if old == nil || from != nil {
-				return engine.ErrChanged
-			}
-			if e := dst.Remove(ctx, p); e != nil {
-				return e
-			}
-		} else {
-			if from == nil {
-				return engine.ErrChanged
-			}
-			// A download replaces the local file only if it is still as
-			// planned, so a save made during the transfer is kept.
-			var ready func() error
-			if dstLocal {
-				ready = local
-			}
-			if e := copyFile(ctx, src, dst, p, *from, progress, ready); e != nil {
-				return e
-			}
+		if e != nil {
+			return nil, e
+		}
+		down = append(down, x.Path)
+		if include.Include(x.Copy) {
+			up = append(up, x.Copy)
 		}
 	}
-	return nil
+	var remoteHistory, localHistory, stage engine.Folder
+	if toCloud {
+		if remoteHistory, err = ep.history(ctx, run); err != nil {
+			return nil, err
+		}
+	}
+	if len(down) > 0 || len(removeLocal) > 0 {
+		dir := filepath.Join(filepath.Dir(root), ".vela-history", t.ID, run)
+		if err = secureBackup(dir); err != nil {
+			return nil, err
+		}
+		// A run that replaced nothing here leaves no empty folder.
+		defer os.Remove(dir)
+		if localHistory, err = ep.disk.Folder(ctx, filepath.ToSlash(dir)); err != nil {
+			return nil, err
+		}
+	}
+	if len(down) > 0 {
+		dir := filepath.Join(staging(t), run)
+		if err = secureBackup(dir); err != nil {
+			return nil, err
+		}
+		if stage, err = ep.disk.Folder(ctx, filepath.ToSlash(dir)); err != nil {
+			return nil, err
+		}
+	}
+	if err = engine.Copy(ctx, ep.local, ep.data, up, &remoteHistory); err != nil {
+		return nil, err
+	}
+	// What downloaded moves in even when another download failed, so the
+	// next run only fetches the rest.
+	err = engine.Copy(ctx, ep.data, stage, down, nil)
+	if e := engine.Move(ctx, stage, ep.local, down, &localHistory); err == nil {
+		err = e
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = engine.Delete(ctx, ep.data, remoteHistory, removeRemote); err != nil {
+		return nil, err
+	}
+	if err = engine.Delete(ctx, ep.local, localHistory, removeLocal); err != nil {
+		return nil, err
+	}
+	return late, ctx.Err()
+}
+
+// track publishes how much the run has copied, from rclone's accounting
+// of the run's transfers, five times a second until stop is called.
+func (s *Service) track(ctx context.Context, id string) (stop func()) {
+	publish := func(p engine.Progress) {
+		s.mu.Lock()
+		t := s.tasks[id]
+		p.Bytes = min(p.Bytes, t.Total)
+		changed := t.Done != p.Bytes
+		t.Done = p.Bytes
+		s.mu.Unlock()
+		if changed {
+			s.changed()
+		}
+	}
+	engine.ResetStats(ctx)
+	quit, finished := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(finished)
+		tick := time.NewTicker(200 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-tick.C:
+				publish(engine.Stats(ctx))
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-finished
+		publish(engine.Progress{Bytes: engine.Stats(ctx).Bytes})
+	}
 }
 
 // renameNew moves a local file to a name that must still be free.

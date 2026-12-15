@@ -8,31 +8,51 @@ import (
 	"errors"
 	"path"
 	"strings"
-	"time"
 
 	"vela/internal/engine"
 )
 
-const (
-	legacyLayout = 1
-	rootLayout   = 2
-	markerName   = ".vela.json"
-)
+// markerName marks a cloud folder as Vela's. The marker holds the folder's
+// ID and encryption mode in the clear, so a device can tell how to open
+// the folder before it has the password. An encrypted folder also holds a
+// copy of it under the same name in its crypt tree, an ordinary file that
+// reads back only with the right password.
+const markerName = ".vela.json"
 
-type marker struct {
-	Version  int
-	ID, Mode string
-	Check    string `json:",omitempty"`
+type marker struct{ ID, Mode string }
+
+// endpoint is one run's view of a task's two folders, each an rclone Fs.
+type endpoint struct {
+	// disk opened local and the local history. It is nil on Android.
+	disk, cloud *engine.Remote
+	local       engine.Folder
+	// root is the cloud folder as stored, with the marker. data is the
+	// synced tree in it: root itself, or rclone's crypt over root.
+	root, data engine.Folder
+	key        *engine.Key
+	remote     string
+	marker     marker
+	create     bool
 }
 
-type endpoint struct {
-	local              directory
-	root, data, backup engine.Volume
-	marker             marker
-	create             bool
-	// writer is set while a run holds Service.writer. No download into
-	// this local folder can then be in progress.
-	writer bool
+func (ep endpoint) close() {
+	if ep.cloud != nil {
+		ep.cloud.Close()
+	}
+	if ep.disk != nil {
+		ep.disk.Close()
+	}
+}
+
+// history opens the cloud history of one run, or with run empty the
+// folder that holds every run. The previous versions of a run's files
+// move there on the server.
+func (ep endpoint) history(ctx context.Context, run string) (engine.Folder, error) {
+	top := path.Join(path.Dir(ep.remote), ".vela-history")
+	if ep.key == nil {
+		return ep.cloud.Folder(ctx, path.Join(top, digest(ep.remote)[:16], run))
+	}
+	return ep.cloud.Encrypted(ctx, path.Join(top, ep.marker.ID), run, *ep.key)
 }
 
 func (m marker) valid() bool {
@@ -42,28 +62,25 @@ func (m marker) valid() bool {
 	if _, err := hex.DecodeString(m.ID); err != nil {
 		return false
 	}
-	switch m.Version {
-	case legacyLayout:
-		return m.Check == "" && (m.Mode == "" || engine.ValidCryptMode(m.Mode))
-	case rootLayout:
-		return m.Check != "" && engine.ValidCryptMode(m.Mode)
-	}
-	return false
+	return m.Mode == "" || engine.ValidCryptMode(m.Mode)
 }
 
-func (m marker) checkText() string { return "Vela/2/" + m.ID + "/" + m.Mode }
-
-func readMarker(ctx context.Context, root engine.Volume) (marker, error) {
+// readMarker reads the marker in v. A missing one and one that does not
+// decrypt keep their errors.
+func readMarker(ctx context.Context, v engine.Folder) (marker, error) {
 	var m marker
-	b, e := root.Read(ctx, markerName, 1024)
+	b, e := v.Read(ctx, markerName, 1024)
+	if errors.Is(e, missing) || errors.Is(e, engine.ErrDecrypt) {
+		return marker{}, e
+	}
 	if e != nil || json.Unmarshal(b, &m) != nil || !m.valid() {
 		return marker{}, errReadMarker
 	}
 	return m, nil
 }
 
-func inspect(ctx context.Context, root engine.Volume) (marker, bool, error) {
-	rows, e := root.List(ctx, "", nil)
+func inspect(ctx context.Context, root engine.Folder) (marker, bool, error) {
+	rows, e := root.List(ctx, "")
 	if e != nil {
 		return marker{}, false, e
 	}
@@ -79,24 +96,22 @@ func inspect(ctx context.Context, root engine.Volume) (marker, bool, error) {
 	return marker{}, len(rows) == 0, nil
 }
 
-func (c client) open(ctx context.Context, s Spec, secret string, expected marker) (endpoint, error) {
-	var ep endpoint
-	cloud, e := c.Open(ctx, s.Cloud)
-	if e != nil {
-		return ep, e
+func (c client) open(ctx context.Context, s Spec, secret string, expected marker) (ep endpoint, err error) {
+	ep.remote = s.Remote
+	if ep.cloud, err = c.Open(ctx, s.Cloud); err != nil {
+		return ep, err
 	}
-	success := false
 	defer func() {
-		if !success {
-			cloud.Close(ctx)
+		if err != nil {
+			ep.close()
 		}
 	}()
-	ep.root = cloud.Sub(s.Remote)
+	if ep.root, err = ep.cloud.Folder(ctx, s.Remote); err != nil {
+		return ep, err
+	}
 	ep.data = ep.root
-	ep.backup = cloud.Sub(path.Join(path.Dir(s.Remote), ".vela-history"))
-	ep.local, e = openLocal(ctx, s.Local)
-	if e != nil {
-		return ep, e
+	if ep.disk, ep.local, err = openLocal(ctx, s.Local); err != nil {
+		return ep, err
 	}
 	m, empty, e := inspect(ctx, ep.root)
 	if e != nil {
@@ -106,8 +121,12 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 		empty = true
 	}
 	if expected.ID == "" {
+		top, e := ep.cloud.Folder(ctx, "")
+		if e != nil {
+			return ep, e
+		}
 		for parent := path.Dir(s.Remote); parent != "."; parent = path.Dir(parent) {
-			rows, err := cloud.List(ctx, parent, nil)
+			rows, err := top.List(ctx, parent)
 			if err != nil && !errors.Is(err, missing) {
 				return ep, err
 			}
@@ -134,64 +153,55 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			}
 		}
 		ep.create = s.Direction != "down"
-		m = marker{Version: legacyLayout}
-		if s.Crypt != "" {
-			m.Version = rootLayout
-			m.Mode = s.Crypt
-		}
+		m = marker{Mode: s.Crypt}
 	}
 	ep.marker = m
 	if s.Crypt == "" {
-		ep.backup = ep.backup.Sub(digest(s.Remote)[:16])
-	} else {
-		if secret == "" || strings.ContainsAny(secret, "\r\n\x00") {
-			return ep, errPassword
-		}
-		encrypted, e := ep.root.Encrypt(secret, s.Crypt)
+		return ep, nil
+	}
+	if secret == "" || strings.ContainsAny(secret, "\r\n\x00") {
+		return ep, errPassword
+	}
+	k, e := engine.NewKey(secret, s.Crypt)
+	if e != nil {
+		return ep, e
+	}
+	ep.key = &k
+	if ep.create && ep.root.IsBucketRoot() {
+		return ep, errBucketHistory
+	}
+	// rclone's crypt leaves the marker in the clear, a name it cannot
+	// decrypt, out of every listing.
+	if ep.data, e = ep.cloud.Encrypted(ctx, s.Remote, "", k); e != nil {
+		return ep, e
+	}
+	if ep.create {
+		return ep, nil
+	}
+	copied, e := readMarker(ctx, ep.data)
+	if errors.Is(e, missing) {
+		// A run that stopped between the two markers left a folder that
+		// holds only the one in the clear. The next run writes the other.
+		rows, e := ep.root.List(ctx, "")
 		if e != nil {
 			return ep, e
 		}
-		switch m.Version {
-		case legacyLayout:
-			// Never infer the layout from user names or rewrite an existing root.
-			ep.data = encrypted.Sub("data")
-			ep.backup = encrypted.Sub("history")
-			b, e := encrypted.Read(ctx, "verify", 128)
-			// With file names in the clear, a wrong key fails on the content.
-			if errors.Is(e, engine.ErrVerify) {
-				return ep, wrongPassword
-			}
-			if e != nil && !errors.Is(e, missing) {
-				return ep, e
-			}
-			if string(b) != "Vela/1/"+m.ID {
-				return ep, wrongPassword
-			}
-		case rootLayout:
-			if ep.create && ep.root.IsBucketRoot() {
-				return ep, errBucketHistory
-			}
-			ep.data = encrypted.WithRootMarker(markerName)
-			if !ep.create {
-				if e = encrypted.VerifyCheck(m.Check, m.checkText()); e != nil {
-					return ep, e
-				}
-				ep.backup, e = encrypted.EncryptedAt(ep.backup.Sub(m.ID))
-				if e != nil {
-					return ep, e
-				}
-			}
+		if len(rows) == 1 {
+			ep.create = s.Direction != "down"
+			return ep, nil
 		}
 	}
-	success = true
-	return ep, nil
+	if e == nil && copied != m || errors.Is(e, missing) || errors.Is(e, engine.ErrDecrypt) {
+		return ep, wrongPassword
+	}
+	return ep, e
 }
 
-func writeNew(ctx context.Context, v engine.Volume, p string, b []byte) error {
+func writeNew(ctx context.Context, v engine.Folder, p string, b []byte) error {
 	if _, e := v.Stat(ctx, p); !errors.Is(e, missing) {
 		return engine.ErrUnsafe
 	}
-	if e := v.Put(ctx, p, bytes.NewReader(b), int64(len(b)), time.Now(), nil, nil); e != nil {
+	if e := v.Write(ctx, p, b); e != nil {
 		return e
 	}
 	got, e := v.Read(ctx, p, int64(len(b)))
@@ -201,26 +211,27 @@ func writeNew(ctx context.Context, v engine.Volume, p string, b []byte) error {
 	return nil
 }
 
+// initialize marks the cloud folder as Vela's, with id unless a run that
+// stopped part way already wrote the marker in the clear. That one comes
+// first, then an encrypted folder's copy in its crypt tree.
 func (ep *endpoint) initialize(ctx context.Context, id string) error {
 	m := ep.marker
-	m.ID = id
-	if m.Version == rootLayout {
-		check, err := ep.data.SealCheck(m.checkText())
-		if err != nil {
-			return err
-		}
-		m.Check = check
-		ep.backup, err = ep.data.EncryptedAt(ep.backup.Sub(id))
-		if err != nil {
-			return err
-		}
+	if m.ID == "" {
+		m.ID = id
 	}
 	b, err := json.Marshal(m)
 	if err != nil {
 		return err
 	}
-	if err = writeNew(ctx, ep.root, markerName, b); err != nil {
-		return err
+	if ep.marker.ID == "" {
+		if err = writeNew(ctx, ep.root, markerName, b); err != nil {
+			return err
+		}
+	}
+	if ep.key != nil {
+		if err = writeNew(ctx, ep.data, markerName, b); err != nil {
+			return err
+		}
 	}
 	ep.marker = m
 	ep.create = false

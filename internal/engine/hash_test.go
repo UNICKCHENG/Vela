@@ -60,6 +60,25 @@ func (r *flip) Read(b []byte) (int, error) {
 
 func (f *provider) Hashes() hash.Set { return f.types }
 
+// Features are the local backend's, but with hashes stored as metadata,
+// and moves that see through the provider's objects.
+func (f *provider) Features() *fs.Features {
+	ft := *f.Fs.Features()
+	ft.SlowHash = false
+	move := ft.Move
+	ft.Move = func(ctx context.Context, src fs.Object, remote string) (fs.Object, error) {
+		if o, ok := src.(*stored); ok {
+			src = o.Object
+		}
+		o, err := move(ctx, src, remote)
+		if err != nil {
+			return nil, err
+		}
+		return f.wrap(o), nil
+	}
+	return &ft
+}
+
 func (f *provider) wrap(o fs.Object) fs.Object { return &stored{Object: o, f: f} }
 
 func (f *provider) List(ctx context.Context, dir string) (fs.DirEntries, error) {
@@ -121,31 +140,77 @@ func (c counter) Read(b []byte) (int, error) {
 	return n, err
 }
 
-func newProvider(t *testing.T, types ...hash.Type) (Volume, *provider, string) {
+// newProvider is a cloud account on a directory whose backend is the
+// provider. It returns the account's top folder.
+func newProvider(t *testing.T, types ...hash.Type) (*Remote, *provider, string) {
 	t.Helper()
 	dir := t.TempDir()
-	v, err := connect(t.Context(), "local", dir, nil, nil)
+	ri, m, err := options("local", nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &provider{Fs: v.backend, types: hash.NewHashSet(types...)}
-	v.backend = p
-	return v, p, dir
+	p := &provider{types: hash.NewHashSet(types...)}
+	r := newRemote("test", dir, func(ctx context.Context, name, root string) (fs.Fs, error) {
+		if p.Fs != nil {
+			return nil, errors.New("one folder only")
+		}
+		f, err := ri.NewFs(ctx, name, root, m)
+		if err != nil {
+			return nil, err
+		}
+		p.Fs = f
+		return p, nil
+	})
+	t.Cleanup(r.Close)
+	return r, p, dir
+}
+
+// localFiles is a folder on this disk holding files.
+func localFiles(t *testing.T, files map[string]string) Folder {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := Disk()
+	t.Cleanup(d.Close)
+	f, err := d.Folder(t.Context(), filepath.ToSlash(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func listAll(t *testing.T, v Folder) []Entry {
+	t.Helper()
+	all, err := NewRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []Entry
+	if err = v.Walk(t.Context(), all, func(e Entry) error { rows = append(rows, e); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return rows
 }
 
 func TestScanReadsNoContent(t *testing.T) {
-	v, p, dir := newProvider(t, onedrive.QuickXorHashType)
+	r, p, dir := newProvider(t, onedrive.QuickXorHashType)
 	for _, name := range []string{"a.txt", "b.bin"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Repeat(name, 1<<16)), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
+	v, err := r.Folder(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var rows []Entry
 	for range 3 {
-		var err error
-		rows, err = v.List(t.Context(), "", func(string) bool { return true })
-		if err != nil || len(rows) != 2 {
-			t.Fatal(rows, err)
+		if rows = listAll(t, v); len(rows) != 2 {
+			t.Fatal(rows)
 		}
 	}
 	if n := p.read.Load(); n != 0 {
@@ -158,18 +223,40 @@ func TestScanReadsNoContent(t *testing.T) {
 	}
 }
 
-func TestDamagedBlockIsNotWrongPassword(t *testing.T) {
-	dir := t.TempDir()
-	root, err := Local(t.Context(), dir)
+// A scan records the one hash type rclone picks for the backend, as
+// --checksum does, for every file.
+func TestScanRecordsOneHashType(t *testing.T) {
+	r, _, dir := newProvider(t, hash.SHA256, hash.MD5)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	v, err := r.Folder(t.Context(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := root.Encrypt("fixture password", "full")
+	want := hash.NewHashSet(hash.SHA256, hash.MD5).GetOne().String()
+	if rows := listAll(t, v); len(rows) != 1 || len(rows[0].Hashes) != 1 || rows[0].Hashes[want] == "" {
+		t.Fatal(rows)
+	}
+}
+
+// A damaged encrypted file fails its transfer like any other, and is not
+// taken for a wrong password. Read, which reads Vela's own small files, says
+// the password is wrong.
+func TestDamagedBlockIsNotWrongPassword(t *testing.T) {
+	dir := t.TempDir()
+	d := Disk()
+	defer d.Close()
+	k, err := NewKey("fixture password", "full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := d.Encrypted(t.Context(), filepath.ToSlash(dir), "", k)
 	if err != nil {
 		t.Fatal(err)
 	}
 	text := strings.Repeat("block ", 1<<14)
-	if err = v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil, nil); err != nil {
+	if err = v.Write(t.Context(), "a.txt", []byte(text)); err != nil {
 		t.Fatal(err)
 	}
 	files, _ := filepath.Glob(filepath.Join(dir, "*"))
@@ -188,47 +275,59 @@ func TestDamagedBlockIsNotWrongPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.Close()
-	if _, err = v.Read(t.Context(), "a.txt", int64(len(text))); !errors.Is(err, ErrVerify) || errors.Is(err, ErrDecrypt) {
-		t.Fatal("damaged content reported as", err)
+	if err = Copy(t.Context(), v, localFiles(t, nil), []string{"a.txt"}, nil); err == nil || errors.Is(err, ErrDecrypt) {
+		t.Fatal("damaged download reported as", err)
+	}
+	if _, err = v.Read(t.Context(), "a.txt", int64(len(text))); !errors.Is(err, ErrDecrypt) {
+		t.Fatal("damaged small file read as", err)
 	}
 }
 
 func TestScanWithoutProviderHash(t *testing.T) {
-	v, p, dir := newProvider(t)
+	r, p, dir := newProvider(t)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("content"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := v.List(t.Context(), "", func(string) bool { return true })
-	if err != nil || len(rows) != 1 || len(rows[0].Hashes) != 0 || rows[0].ModTime == "" {
-		t.Fatal(rows, err)
+	v, err := r.Folder(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := listAll(t, v); len(rows) != 1 || len(rows[0].Hashes) != 0 || rows[0].ModTime == "" {
+		t.Fatal(rows)
 	}
 	if n := p.read.Load(); n != 0 {
 		t.Fatalf("scanning downloaded %d bytes", n)
 	}
 }
 
+// rclone checks an upload against the hash the backend stores, and an
+// encrypted upload against the stored hash of its ciphertext, without
+// downloading it.
 func TestUploadCheckedWithoutReadback(t *testing.T) {
 	for _, tc := range []struct {
 		mode string
 		hash hash.Type
 	}{{"", onedrive.QuickXorHashType}, {"full", hash.MD5}} {
-		v, p, _ := newProvider(t, tc.hash)
+		r, p, _ := newProvider(t, tc.hash)
+		v, err := r.Folder(t.Context(), "")
 		if tc.mode != "" {
-			var err error
-			if v, err = v.Encrypt("fixture password", tc.mode); err != nil {
-				t.Fatal(err)
+			var k Key
+			if k, err = NewKey("fixture password", tc.mode); err == nil {
+				v, err = r.Encrypted(t.Context(), "", "", k)
 			}
 		}
-		text := strings.Repeat("upload ", 1<<14)
-		put := func() error {
-			return v.Put(t.Context(), "a.txt", strings.NewReader(text), int64(len(text)), time.Now(), nil, nil)
+		if err != nil {
+			t.Fatal(err)
 		}
-		if err := put(); err != nil {
+		put := func(text string) error {
+			return Copy(t.Context(), localFiles(t, map[string]string{"a.txt": text}), v, []string{"a.txt"}, nil)
+		}
+		if err := put(strings.Repeat("upload ", 1<<14)); err != nil {
 			t.Fatal("clean upload", err)
 		}
 		p.damageWrites = true
-		if err := put(); !errors.Is(err, ErrVerify) {
-			t.Fatalf("%s: upload stored with different bytes returned %v", tc.hash, err)
+		if err := put(strings.Repeat("change ", 1<<14)); err == nil {
+			t.Fatalf("%s: upload stored with different bytes succeeded", tc.hash)
 		}
 		if n := p.read.Load(); n != 0 {
 			t.Fatalf("%s: verification downloaded %d bytes", tc.hash, n)
@@ -237,17 +336,32 @@ func TestUploadCheckedWithoutReadback(t *testing.T) {
 }
 
 func TestDownloadChecksStoredHash(t *testing.T) {
-	v, p, dir := newProvider(t, hash.MD5)
+	r, p, dir := newProvider(t, hash.MD5)
 	text := strings.Repeat("download ", 1<<14)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte(text), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := v.Read(t.Context(), "a.txt", int64(len(text))); err != nil || string(b) != text {
+	v, err := r.Folder(t.Context(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func() (Folder, error) {
+		dst := localFiles(t, nil)
+		return dst, Copy(t.Context(), v, dst, []string{"a.txt"}, nil)
+	}
+	dst, err := get()
+	if err != nil {
+		t.Fatal("clean download", err)
+	}
+	if b, err := dst.Read(t.Context(), "a.txt", int64(len(text))); err != nil || string(b) != text {
 		t.Fatal("clean download", err)
 	}
 	p.damageReads = true
-	if _, err := v.Read(t.Context(), "a.txt", int64(len(text))); !errors.Is(err, ErrVerify) {
-		t.Fatal("download damaged in transit returned", err)
+	if dst, err = get(); err == nil {
+		t.Fatal("download damaged in transit succeeded")
+	}
+	if _, err = dst.Stat(t.Context(), "a.txt"); !errors.Is(err, ErrMissing) {
+		t.Fatal("kept a download damaged in transit", err)
 	}
 }
 
@@ -264,6 +378,8 @@ func TestS3MultipartGetsSourceMD5(t *testing.T) {
 		key, q := r.URL.Path, r.URL.Query()
 		w.Header().Set("Content-Type", "application/xml")
 		switch {
+		case r.Method == "GET" && strings.Trim(key, "/") == "bucket":
+			fmt.Fprint(w, "<ListBucketResult><Name>bucket</Name><IsTruncated>false</IsTruncated></ListBucketResult>")
 		case r.Method == "POST" && q.Has("uploads"):
 			announced = append(announced, r.Header.Get("X-Amz-Meta-Md5chksum"))
 			meta[key] = r.Header.Get("X-Amz-Meta-Md5chksum")
@@ -297,25 +413,16 @@ func TestS3MultipartGetsSourceMD5(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer cloud.Close(ctx)
-	dir := t.TempDir()
-	data := []byte(strings.Repeat("multipart ", 1<<18))
-	if err = os.WriteFile(filepath.Join(dir, "big.bin"), data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	local, err := Local(ctx, dir)
+	defer cloud.Close()
+	data := strings.Repeat("multipart ", 1<<18)
+	dst, err := cloud.Folder(ctx, "bucket/plain")
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := local.Open(ctx, "big.bin")
-	if err != nil {
+	if err = Copy(ctx, localFiles(t, map[string]string{"big.bin": data}), dst, []string{"big.bin"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	if err = cloud.Sub("bucket/plain").Put(ctx, "big.bin", r, int64(len(data)), time.Now(), nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	sum := md5.Sum(data)
+	sum := md5.Sum([]byte(data))
 	mu.Lock()
 	defer mu.Unlock()
 	if want := base64.StdEncoding.EncodeToString(sum[:]); len(announced) != 1 || announced[0] != want {

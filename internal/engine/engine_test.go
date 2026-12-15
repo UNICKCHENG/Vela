@@ -55,38 +55,68 @@ func TestImportProtectedCopy(t *testing.T) {
 	}
 }
 
+// Two keys in one session encrypt names apart and never read each
+// other's files, and a cancelled transfer stops.
 func TestIsolatedCiphersAndCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(Scope(t.Context(), "one"))
 	defer cancel()
 	other := Scope(t.Context(), "two")
-	root, e := Local(t.Context(), t.TempDir())
-	if e != nil {
-		t.Fatal(e)
+	dir := filepath.ToSlash(t.TempDir())
+	d := Disk()
+	defer d.Close()
+	open := func(sub, password string) (Folder, Key) {
+		k, e := NewKey(password, "full")
+		if e != nil {
+			t.Fatal(e)
+		}
+		f, e := d.Encrypted(t.Context(), dir+"/"+sub, "", k)
+		if e != nil {
+			t.Fatal(e)
+		}
+		return f, k
 	}
-	a, e := root.Sub("a").Encrypt("password one", "full")
-	if e != nil {
-		t.Fatal(e)
-	}
-	b, e := root.Sub("b").Encrypt("password two", "full")
-	if e != nil {
-		t.Fatal(e)
-	}
+	a, ka := open("a", "password one")
+	b, _ := open("b", "password two")
 	name := "nested/same.txt"
-	if a.cipher.EncryptFileName(name) == b.cipher.EncryptFileName(name) {
+	for _, v := range []Folder{a, b} {
+		if e := v.Write(other, name, []byte(v.dir)); e != nil {
+			t.Fatal(e)
+		}
+	}
+	stored := func(sub string) string {
+		entries, e := os.ReadDir(filepath.Join(dir, sub))
+		if e != nil || len(entries) != 1 {
+			t.Fatal(entries, e)
+		}
+		return entries[0].Name()
+	}
+	if stored("a") == stored("b") || a.f.Name() == b.f.Name() {
 		t.Fatal("shared key")
 	}
-	if e = b.Put(other, name, strings.NewReader("two"), 3, time.Now(), nil, nil); e != nil {
+	src := filepath.Join(t.TempDir(), "same.txt")
+	if e := os.WriteFile(src, []byte(strings.Repeat("x", 1<<20)), 0600); e != nil {
 		t.Fatal(e)
 	}
-	e = a.Put(ctx, name, strings.NewReader(strings.Repeat("x", 1<<20)), 1<<20, time.Now(), func(_ int64) { cancel() }, nil)
-	if e == nil {
-		t.Fatal("cancel ignored")
+	files, e := d.Folder(t.Context(), filepath.ToSlash(filepath.Dir(src)))
+	if e != nil {
+		t.Fatal(e)
 	}
-	data, e := b.Read(other, name, 3)
-	if e != nil || string(data) != "two" {
-		t.Fatal("other account affected", e)
+	cancel()
+	if e = Copy(ctx, files, a, []string{"same.txt"}, nil); !errors.Is(e, context.Canceled) {
+		t.Fatal("cancel ignored", e)
 	}
-	if _, e = a.Read(other, name, 3); e == nil {
+	if _, e = a.Stat(other, "same.txt"); !errors.Is(e, ErrMissing) {
+		t.Fatal("cancelled copy stored", e)
+	}
+	data, e := b.Read(other, name, 1024)
+	if e != nil || string(data) != b.dir {
+		t.Fatal("other key affected", e)
+	}
+	wrong, e := d.Encrypted(t.Context(), dir+"/b", "", ka)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, e = wrong.Read(other, name, 1024); e == nil {
 		t.Fatal("wrong key could read")
 	}
 }
@@ -163,30 +193,50 @@ func TestS3Loopback(t *testing.T) {
 	defer server.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
-	v, e := connect(ctx, "s3", "", map[string]string{"provider": "Other", "endpoint": server.URL, "region": "us-east-1", "access_key_id": "local-key", "secret_access_key": "fixture-secret", "no_check_bucket": "true", "force_path_style": "true"}, nil)
+	cloud, e := connect(ctx, "s3", "", map[string]string{"provider": "Other", "endpoint": server.URL, "region": "us-east-1", "access_key_id": "local-key", "secret_access_key": "fixture-secret", "no_check_bucket": "true", "force_path_style": "true"}, nil)
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer v.Close(ctx)
-	v = v.Sub("bucket/prefix")
-	if e = v.Put(ctx, "notes.txt", strings.NewReader("sample"), 6, time.Now(), nil, nil); e != nil {
-		t.Fatal("put", e)
+	defer cloud.Close()
+	v, e := cloud.Folder(ctx, "bucket/prefix")
+	if e != nil {
+		t.Fatal(e)
 	}
-	rows, e := v.List(ctx, "", func(string) bool { return true })
-	if e != nil || len(rows) != 1 || rows[0].Path != "notes.txt" {
+	d := Disk()
+	defer d.Close()
+	dir := t.TempDir()
+	files, e := d.Folder(ctx, filepath.ToSlash(dir))
+	if e != nil {
+		t.Fatal(e)
+	}
+	put := func(text string, history *Folder) {
+		t.Helper()
+		if e := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte(text), 0600); e != nil {
+			t.Fatal(e)
+		}
+		if e := Copy(ctx, files, v, []string{"notes.txt"}, history); e != nil {
+			t.Fatal("put", e)
+		}
+	}
+	put("sample", nil)
+	all, _ := NewRules("")
+	var rows []Entry
+	if e = v.Walk(ctx, all, func(r Entry) error { rows = append(rows, r); return nil }); e != nil || len(rows) != 1 || rows[0].Path != "notes.txt" {
 		t.Fatal("list", e, rows)
 	}
 	b, e := v.Read(ctx, "notes.txt", 6)
 	if e != nil || string(b) != "sample" {
 		t.Fatal("read", e)
 	}
-	backup := v.Sub("history")
-	if e = v.CopyHistory(ctx, backup, "notes.txt"); e != nil {
-		t.Fatal("backup", e)
+	// The replaced version moves to history on the server.
+	history, e := cloud.Folder(ctx, "bucket/prefix-history")
+	if e != nil {
+		t.Fatal(e)
 	}
+	put("change", &history)
 	mu.Lock()
 	defer mu.Unlock()
-	if !resumed || !copied || data["/bucket/prefix/history/notes.txt"] != "sample" || data["/bucket/prefix/notes.txt"] != "sample" {
+	if !resumed || !copied || data["/bucket/prefix-history/notes.txt"] != "sample" || data["/bucket/prefix/notes.txt"] != "change" {
 		t.Fatalf("range resume %v, server copy %v", resumed, copied)
 	}
 }

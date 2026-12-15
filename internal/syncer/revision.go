@@ -87,11 +87,12 @@ func (s *Service) PreviewEdit(ctx context.Context, id string, spec Spec, passwor
 	r.next.Spec = spec
 	r.next.LocalID = local
 	ctx = engine.Scope(ctx, randomID())
+	defer engine.EndScope(ctx)
 	ep, err := s.c.open(ctx, spec, r.secret, r.next.Marker)
 	if err != nil {
 		return nil, err
 	}
-	defer ep.root.Close(ctx)
+	defer ep.close()
 	r.plan, _, err = ep.plan(ctx, &r.next, r.secret, s.conflictLabel())
 	if err != nil {
 		return nil, err

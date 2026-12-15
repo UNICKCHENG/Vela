@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/rclone/rclone/fs"
 	"github.com/rclone/rclone/lib/oauthutil"
 )
 
@@ -23,5 +24,15 @@ func TestDriveLoginNeedsOwnClient(t *testing.T) {
 	}
 	if _, err := Authorize(t.Context(), "dropbox", "Cloud", LoginOptions{ClientID: "id"}, nil); !errors.Is(err, ErrClient) {
 		t.Fatal("accepted a client ID without its secret", err)
+	}
+}
+
+// Every cloud Vela offers, and the local disk and crypt layer it syncs
+// through, has its rclone backend built in.
+func TestBackendsBuiltIn(t *testing.T) {
+	for _, kind := range []string{"drive", "onedrive", "dropbox", "s3", "local", "crypt"} {
+		if _, err := fs.Find(kind); err != nil {
+			t.Error(kind, err)
+		}
 	}
 }
