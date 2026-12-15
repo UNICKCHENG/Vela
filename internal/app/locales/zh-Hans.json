@@ -57,7 +57,6 @@
   "infoExclude": "符合这些规则的文件不会同步，例如 *.tmp 或某个文件夹名。Mac 和 Office 的临时文件已自动忽略。",
   "infoLocal": "本机上要同步的文件夹，Vela 会让它和云端文件夹保持一致。",
   "infoRemote": "云盘里要同步的文件夹。换了新电脑时，选同一个云端文件夹就能拿回文件。",
-  "infoFirstSync": "第一次同步会合并两端，不会覆盖任何文件。同一个文件两端不同时，会保留一份冲突副本。",
   "activeCount": "正在同步 {count, number} 个文件夹",
   "checkingFiles": "正在检查文件",
   "attentionCount": "{count, number} 个文件夹待处理",

@@ -71,6 +71,10 @@ func (a *app) hint(key string) {
 		Role(ui.RoleImage).Focusable().Label(a.label("moreInfo")).Tooltip(a.label(key)).Children(func() { icon("info", 14, s.Palette.TextMuted) })
 }
 
+// noHint keeps the place of a hint in a form whose other rows have one, so
+// that the controls end in line.
+func noHint() { ui.Box().Style(s.Width(18), s.NoShrink(true)) }
+
 func ib(key, label string, click func()) {
 	ui.Box().Style(s.Width(29), s.Height(29), s.NoShrink(true), s.Radius(8), s.Align(s.Center), s.Justify(s.Center), s.Hover(s.Background(s.Palette.SurfaceHover))).Role(ui.RoleButton).Focusable().Label(label).Tooltip(label).OnClick(click).Children(func() { icon(key, 16, s.Palette.TextMuted) })
 }

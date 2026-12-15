@@ -170,7 +170,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 		ui.ScrollView().Disabled(busy).Style(s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Gap(7), s.Padding(3, 16, 4, 3), s.NoShrink(true)).Children(func() {
 				if edit != nil {
-					field(a.tr("name"), func() { ui.TextInput(localName).Style(grow) })
+					field(a.tr("name"), func() { ui.TextInput(localName).Style(grow); noHint() })
 				}
 				localField := func() {
 					field(a.tr("local"), func() {
@@ -180,6 +180,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 						}
 						if a.testRoot != "" {
 							ui.SelectNamed(local, []string{filepath.Join(a.testRoot, "Local"), filepath.Join(a.testRoot, "Restore")}, filepath.Base).Style(grow)
+							a.hint("infoLocal")
 							return
 						}
 						ui.TextInput(local).Placeholder(a.tr("localHint")).Style(grow)
@@ -197,13 +198,15 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 								local.Set(p)
 							}
 						})
+						a.hint("infoLocal")
 					})
 				}
 				localField()
-				field(a.tr("clouds"), func() { ui.Select(cloud, names).Style(grow) })
+				field(a.tr("clouds"), func() { ui.Select(cloud, names).Style(grow); noHint() })
 				field(a.tr("remote"), func() {
 					ui.TextInput(remote).Placeholder(a.tr("remoteHint")).Style(grow)
 					ui.Button(a.tr("choose")).OnClick(func() { browse.Set(!browse.Peek()) })
+					a.hint("infoRemote")
 				})
 				a.folderBrowser(cloud, remote, folder, browse)
 				if syncer.Mobile {
@@ -216,11 +219,14 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 						}
 						modes := ui.Segmented(direction, labels...).FillEqually()
 						modes.Style(grow, s.Basis(0))
-						for i := range directions {
-							modes.Choice(i).Style(s.Padding(3, 3))
+						for i, key := range directions {
+							modes.Choice(i).Style(s.Padding(3, 3)).Tooltip(a.tr(modeInfo(key, false)))
 						}
+						a.hint("infoDirection")
 					})
-					ui.Show(func() bool { return direction.Get() != 0 }, func() { ui.Checkbox(mirror, a.tr("mirror")) })
+					ui.Show(func() bool { return direction.Get() != 0 }, func() {
+						ui.Checkbox(mirror, a.tr("mirror")).Tooltip(func() string { return a.tr(modeInfo(directions[direction.Get()], true)) })
+					})
 					a.frequencyField(freq)
 				}
 				ui.Loading(func() { ui.Text(a.tr("inspect")).Style(muted) }, func() {
@@ -258,14 +264,20 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							})
 							if edit.Crypt != "" {
 								if edit.Locked {
-									field(a.tr("original"), func() { ui.TextInput(secret).Password(true).Placeholder(a.tr("passwordOriginal")).Style(grow) })
+									field(a.tr("original"), func() {
+										ui.TextInput(secret).Password(true).Placeholder(a.tr("passwordOriginal")).Style(grow)
+										a.hint("infoFolderPassword")
+									})
 								}
 								a.rememberField(remember)
 							}
 							ui.Text(a.tr("changeEncryption")).Style(muted)
 						case "full", "files", "content":
-							field(a.tr("encryption"), func() { ui.Text(a.tr(r.Mode)).Style(grow) })
-							field(a.tr("original"), func() { ui.TextInput(secret).Password(true).Placeholder(a.tr("detected")).Style(grow) })
+							field(a.tr("encryption"), func() { ui.Text(a.tr(r.Mode)).Style(grow); a.hint("infoCrypt") })
+							field(a.tr("original"), func() {
+								ui.TextInput(secret).Password(true).Placeholder(a.tr("detected")).Style(grow)
+								a.hint("infoFolderPassword")
+							})
 							a.rememberField(remember)
 							if edit == nil {
 								ui.Text(a.tr("decrypt")).Style(muted)
@@ -278,12 +290,19 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 							ui.Text(a.tr("emptyCloud")).Style(muted)
 							field(a.tr("encryption"), func() {
 								ui.Switch(encrypted, "").Label(a.tr("enableCrypt"))
-								ui.Text(a.tr("plainLocal")).Style(muted)
+								ui.Text(a.tr("plainLocal")).Style(muted, grow)
+								a.hint("infoCrypt")
 							})
 							ui.Show(encrypted, func() {
-								field(a.tr("encryptWhat"), func() { ui.SelectNamed(crypt, []string{"full", "files", "content"}, a.tr).Style(grow, s.Basis(0)) })
-								field(a.tr("password"), func() { ui.TextInput(secret).Password(true).Placeholder(a.tr("minimum")).Style(grow) })
-								field(a.tr("repeat"), func() { ui.TextInput(repeat).Password(true).Placeholder(a.tr("repeatHint")).Style(grow) })
+								field(a.tr("encryptWhat"), func() {
+									ui.SelectNamed(crypt, []string{"full", "files", "content"}, a.tr).Style(grow, s.Basis(0))
+									noHint()
+								})
+								field(a.tr("password"), func() {
+									ui.TextInput(secret).Password(true).Placeholder(a.tr("minimum")).Style(grow)
+									a.hint("infoFolderPassword")
+								})
+								field(a.tr("repeat"), func() { ui.TextInput(repeat).Password(true).Placeholder(a.tr("repeatHint")).Style(grow); noHint() })
 								a.rememberField(remember)
 								ui.Text(a.tr("keepSecret")).Style(muted)
 							})
@@ -293,6 +312,7 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 
 				ui.Row().Style(row).Children(func() {
 					ui.Checkbox(advanced, a.tr("exclude"))
+					a.hint("infoExclude")
 					ui.Spacer()
 					ui.Text(a.tr("ignoredAuto")).Style(muted, s.MaxLines(1)).Tooltip(a.tr("ignoredList"))
 				})

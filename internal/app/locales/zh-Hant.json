@@ -57,7 +57,6 @@
   "infoExclude": "符合這些規則的檔案不會同步，例如 *.tmp 或某個檔案夾名稱。Mac 和 Office 的暫存檔已自動忽略。",
   "infoLocal": "本機上要同步的檔案夾，Vela 會讓它和雲端檔案夾保持一致。",
   "infoRemote": "雲端上要同步的檔案夾。換新電腦時，選同一個雲端檔案夾就能取回檔案。",
-  "infoFirstSync": "第一次同步會合併兩端，不會覆寫任何檔案。同一個檔案兩端不同時，會保留一份衝突副本。",
   "activeCount": "正在同步 {count, number} 個檔案夾",
   "checkingFiles": "正在檢查檔案",
   "attentionCount": "{count, number} 個檔案夾待處理",

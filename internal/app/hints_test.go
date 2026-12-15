@@ -1,6 +1,9 @@
 package app
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -185,4 +188,101 @@ func TestRowTooltips(t *testing.T) {
 		t.Fatal("lock tooltip did not show", tt.Texts())
 	}
 	capture(t, "row-lock-tooltip-en", tt.Image)
+}
+
+// The add form explains each option with a hint at the end of its row, in
+// each state of the cloud folder and when editing.
+func TestAddFormHints(t *testing.T) {
+	for _, lang := range []string{"en", "zh-Hans"} {
+		for _, state := range []string{"empty", "files", "encrypted", "edit"} {
+			t.Run(lang+"-"+state, func(t *testing.T) {
+				t.Setenv("TMPDIR", t.TempDir())
+				service, root, err := syncer.NewLocalTest()
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer service.Close()
+				synced := func(spec syncer.Spec, secret string) string {
+					t.Helper()
+					id, err := service.Add(context.Background(), spec, secret)
+					if err == nil {
+						err = service.Start(id, "", "")
+					}
+					if err != nil {
+						t.Fatal(err)
+					}
+					for deadline := time.Now().Add(15 * time.Second); service.Statuses()[0].State != "ok"; time.Sleep(20 * time.Millisecond) {
+						if time.Now().After(deadline) {
+							t.Fatal("sync did not finish", service.Statuses())
+						}
+					}
+					return id
+				}
+				spec := syncer.Spec{Name: "Local", Local: filepath.Join(root, "Local"), Cloud: "TestCloud", Remote: "Demo", Direction: "both", Frequency: syncer.Manual}
+				want := []string{"infoLocal", "infoRemote", "infoDirection", "infoFrequency", "infoExclude"}
+				dialog := "add"
+				switch state {
+				case "empty":
+					want = append(want, "infoCrypt")
+				case "files":
+					if err := os.MkdirAll(filepath.Join(root, "Cloud", "Demo"), 0o700); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(root, "Cloud", "Demo", "Notes.txt"), []byte("cloud\n"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				case "encrypted":
+					spec.Crypt = "full"
+					if err := service.Remove(synced(spec, "correct horse battery")); err != nil {
+						t.Fatal(err)
+					}
+					want = append(want, "infoCrypt")
+				case "edit":
+					dialog = "edit:" + synced(spec, "")
+				}
+				a := newApp(service)
+				a.testRoot = root
+				a.chooseLanguage(lang)
+				tt := ui.NewTester(a.view, 930, 620)
+				defer tt.Close()
+				for deadline := time.Now().Add(15 * time.Second); len(a.clouds.Peek()) == 0; time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatal("clouds not loaded", tt.Texts())
+					}
+					tt.Advance(300 * time.Millisecond)
+				}
+				a.dialog.Set(dialog)
+				notice := map[string]string{"empty": "emptyCloud", "files": "plain", "encrypted": "decrypt", "edit": "changeEncryption"}[state]
+				for deadline := time.Now().Add(15 * time.Second); !tt.HasExactText(a.tr(notice)); time.Sleep(20 * time.Millisecond) {
+					if time.Now().After(deadline) {
+						t.Fatalf("missing %s in %q", notice, tt.Texts())
+					}
+					tt.Advance(300 * time.Millisecond)
+				}
+				if state == "empty" {
+					if err := tt.Click(a.tr("enableCrypt")); err != nil {
+						t.Fatal(err)
+					}
+					tt.Advance(300 * time.Millisecond)
+					want = append(want, "infoFolderPassword")
+				}
+				wantHints(t, a, tt, want...)
+				if err := tt.Hover(a.tr("up")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Advance(time.Second)
+				if !tt.HasExactText(a.tr("infoUp")) {
+					t.Errorf("%s: Upload Only has no tooltip", lang)
+				}
+				for _, key := range []string{"check", "save", "cancel"} {
+					if r, ok := tt.Find(a.tr(key)); ok && (r.Y+r.H > 620 || r.X+r.W > 930) {
+						t.Errorf("%s off-screen: %+v", key, r)
+					}
+				}
+				capture(t, "add-"+state+"-"+lang, tt.Image)
+				hover(t, a, tt, map[string]string{"empty": "infoFolderPassword", "files": "infoRemote", "encrypted": "infoCrypt", "edit": "infoDirection"}[state])
+				capture(t, "add-"+state+"-hint-"+lang, tt.Image)
+			})
+		}
+	}
 }

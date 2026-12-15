@@ -57,7 +57,6 @@
   "infoExclude": "이 규칙에 맞는 파일은 동기화하지 않습니다(예: *.tmp 또는 폴더 이름). Mac 및 Office 임시 파일은 이미 자동으로 제외됩니다.",
   "infoLocal": "Vela가 클라우드 폴더와 같은 상태로 유지할 이 기기의 폴더입니다.",
   "infoRemote": "동기화할 클라우드 폴더입니다. 새 컴퓨터에서는 같은 클라우드 폴더를 고르면 파일을 되찾을 수 있습니다.",
-  "infoFirstSync": "첫 동기화는 양쪽을 합치며 아무것도 덮어쓰지 않습니다. 내용이 다른 파일은 충돌 사본으로 둘 다 보관합니다.",
   "activeCount": "폴더 {count, number}개 동기화 중",
   "checkingFiles": "파일 확인 중",
   "attentionCount": "폴더 {count, number}개 확인 필요",

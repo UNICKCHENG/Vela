@@ -60,6 +60,7 @@ func (a *app) frequencyField(freq *ui.Signal[string]) {
 			ui.TextInput(minutes).Placeholder("5").AutoFocus().Label(a.tr("minutes")).Style(s.Width(74), s.NoShrink(true))
 			ui.Text(a.tr("minutes")).Style(muted, s.NoShrink(true))
 		})
+		a.hint("infoFrequency")
 	})
 	ui.Show(func() bool { return choice.Get() == custom && freq.Get() == "" && minutes.Get() != "" }, func() {
 		ui.Text(a.tr("invalidMinutes")).Style(s.FontSize(12), s.TextColor(orange))
