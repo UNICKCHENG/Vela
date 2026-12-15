@@ -17,6 +17,8 @@ Apple Silicon이 탑재된 Mac에서는 GitHub [Releases](https://github.com/UNI
 
 Vela는 하루에 한 번 정식 버전 업데이트를 확인합니다. 설정에서 자동 확인을 끄거나 **업데이트 확인**을 눌러 바로 확인할 수 있습니다. Vela에서 받은 DMG 파일은 자동으로 검증됩니다. DMG를 열고 동기화가 끝나면 Vela를 종료한 뒤 새 앱을 응용 프로그램 폴더로 드래그해 기존 앱을 대치하세요.
 
+Windows에서는 Intel 또는 AMD PC라면 `Vela-0.2.1-Windows-x64.exe`, Snapdragon 같은 Arm PC라면 `Vela-0.2.1-Windows-arm64.exe`(실제 버전으로 바꾸세요)를 받아 바로 실행하세요. 서명되지 않은 파일이라 처음 실행할 때 SmartScreen 경고가 나타날 수 있습니다. 업데이트는 앱 안에서 진행됩니다. 다운로드와 검증이 끝나면 **재시작하여 업데이트**를 눌러 Vela.exe를 교체하고 다시 엽니다. Vela.exe는 사용자 폴더처럼 쓰기 권한이 있는 폴더에 두세요.
+
 ## 클라우드 계정 없이 먼저 사용해 보기
 
 Mac에 Go 1.27.5와 Xcode 명령어 라인 도구를 설치한 뒤 터미널에서 저장소의 최상위 폴더로 이동해 다음 명령을 실행하세요. rclone은 따로 설치할 필요가 없습니다.

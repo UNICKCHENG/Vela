@@ -8,7 +8,7 @@ import (
 	"vela/internal/engine"
 )
 
-// The macOS build sets this from scripts/version.sh. A plain go run has no release version.
+// `make app` and `make windows` set this from scripts/version.sh. A plain go run has no release version.
 var appVersion = "dev"
 var systemName = runtime.GOOS
 

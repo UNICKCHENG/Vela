@@ -8,7 +8,7 @@ concurrency: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   release:
-    name: Verify and release for Apple Silicon
+    name: Verify and release for Apple Silicon and Windows
     if: github.event.deleted == false
     runs-on: macos-15
     timeout-minutes: 30
@@ -41,7 +41,9 @@ jobs:
           make check-macos
       - name: Build, sign and verify the disk image
         run: make dmg
-      - name: Verify the tag and publish the tested DMG
+      - name: Build the Windows executables
+        run: make exe
+      - name: Verify the tag and publish the tested installers
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: build
@@ -60,7 +62,9 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" "${flags[@]}" \
             --title "Vela $RELEASE_TAG" \
-            --notes "Vela syncs folders between your Mac and cloud storage using embedded rclone, with optional client-side encryption.
+            --notes "Vela syncs folders between your computer and cloud storage using embedded rclone, with optional client-side encryption.
 
-          **Apple Silicon only.** This build is ad hoc signed and has not been notarized by Apple. Download both files and run \`shasum -a 256 -c $dmg.sha256\` before opening the disk image." \
-            "$dmg" "$dmg.sha256"
+          **macOS:** Apple Silicon only. This build is ad hoc signed and has not been notarized by Apple. Download both files and run \`shasum -a 256 -c $dmg.sha256\` before opening the disk image.
+
+          **Windows:** Windows-x64 for Intel and AMD PCs, Windows-arm64 for Arm PCs such as Snapdragon laptops. The executables are unsigned, so SmartScreen may warn on first launch. Compare \`Get-FileHash\` with the matching .sha256 file before running one." \
+            "$dmg" "$dmg.sha256" "Vela-${RELEASE_TAG#v}-Windows-"*

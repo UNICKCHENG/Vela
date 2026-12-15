@@ -1,6 +1,6 @@
 APP := build/Vela.app/Contents
 MYGO ?= mygo
-.PHONY: app dmg check check-macos check-scale previews try try-setup windows linux android ios notices
+.PHONY: app dmg exe check check-macos check-scale previews try try-setup windows linux android ios notices
 app: NOTICE_TARGET := darwin/$(shell go env GOARCH)
 app: notices
 	mkdir -p $(APP)/MacOS $(APP)/Resources build/Vela.iconset
@@ -17,6 +17,9 @@ app: notices
 
 dmg: app
 	sh scripts/package-macos.sh
+
+exe: windows
+	sh scripts/package-windows.sh
 
 check:
 	go test -race -vet=all ./...
@@ -42,8 +45,11 @@ notices:
 	go run ./cmd/notices $(NOTICE_TARGET)
 	cp LICENSE docs/NOTICE.txt build/
 
+windows: NOTICE_TARGET := windows/amd64 windows/arm64
 windows: notices
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-s -w -H=windowsgui" -o build/Vela.exe .
+	version=$$(sh scripts/version.sh) && for arch in amd64 arm64; do \
+	    CGO_ENABLED=0 GOOS=windows GOARCH=$$arch go build -trimpath -ldflags="-s -w -H=windowsgui -X vela/internal/app.appVersion=$$version" -o build/windows-$$arch/Vela.exe . || exit 1; \
+	done
 
 linux: notices
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o build/vela-linux-amd64 .

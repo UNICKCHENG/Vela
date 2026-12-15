@@ -65,7 +65,7 @@ For sync changes, add a regression test beside the affected code. Use the same `
 
 For UI changes, check the 930 × 620 desktop window, keyboard navigation, light and dark appearance, and all five languages. For documentation changes, check relative links and preview the rendered Markdown.
 
-To test the updater against the latest published Apple Silicon DMG, run `VELA_TEST_RELEASE=1 go test -count=1 -run TestPublishedInstaller ./internal/update`. This optional test downloads and verifies the installer in a temporary directory without opening it. Normal tests use local fixtures.
+To test the updater against the latest published installer for your platform, run `VELA_TEST_RELEASE=1 go test -count=1 -run TestPublishedInstaller ./internal/update`. This optional test downloads and verifies the installer in a temporary directory without opening it. Normal tests use local fixtures.
 
 ## Continuous integration
 
@@ -73,22 +73,22 @@ The read-only [CI workflow](.github/workflows/ci.yml) handles pull requests and 
 
 | Event | What runs |
 | --- | --- |
-| Open, reopen or update a non-draft PR targeting `main`, or mark it ready for review | Check formatting and run `go test -short -vet=all ./...`. This covers the native UI, sync decisions, encryption and recovery without building an installer. A newer run for the same PR cancels the previous one. |
+| Open, reopen or update a non-draft PR targeting `main`, or mark it ready for review | Check formatting, run `go test -short -vet=all ./...`, then vet the Windows build. This covers the native UI, sync decisions, encryption and recovery without building an installer. A newer run for the same PR cancels the previous one. |
 | Draft PR or a PR changing only Markdown, documentation images or `.gitignore` | No runner. |
 | Push to any branch, including merging a PR into `main` | No workflow. Use a PR for changes that need automated review. |
-| Manual run | Run the core checks and build a test DMG. No release is published. |
-| Push a version tag | Run the full release checks, build the DMG and publish the release. |
+| Manual run | Run the core checks and build a test DMG and Windows executables. No release is published. |
+| Push a version tag | Run the full release checks, build the DMG and the Windows executables, and publish the release. |
 
 For a test installer, select **Actions → CI → Run workflow** and choose a branch. Download `vela-macos-arm64` from the run summary within three days.
 
-## Publish a macOS release
+## Publish a release
 
-Only the Release job has write access. It checks the version before installing dependencies, verifies the Go modules and runs `make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in `release.yml` along with the Go module. The same job builds and verifies the Apple Silicon DMG, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with the installer and its SHA-256 file.
+Only the Release job has write access. It checks the version before installing dependencies, verifies the Go modules and runs `make check-macos` with a checksum-verified standalone rclone. When upgrading rclone, update the archive and digest in `release.yml` along with the Go module. The same job builds and verifies the Apple Silicon DMG, cross-compiles the Windows x64 and Arm64 executables with their license notices, confirms the tag still points to the tested commit, then [creates a GitHub Release](https://cli.github.com/manual/gh_release_create) with the installers and their SHA-256 files.
 
 GitHub generates the changelog from merged pull requests. Use descriptive PR titles. The release opens with a brief description of Vela and installation guidance, even when there are no merged PRs.
 
 1. Set `version` in [mygo.json](mygo.json) and `CFBundleShortVersionString` in [Info.plist](packaging/macos/Info.plist) to the same numeric version. Merge the change and check out the exact commit you intend to release.
-2. Test the package locally with `RELEASE_TAG=v0.1.0-rc.1 make dmg`, substituting the intended tag. A tag must match the numeric version. Append `-alpha.1`, `-beta.1` or `-rc.1` for a numbered prerelease. Prereleases are excluded from Latest.
+2. Test the packages locally with `RELEASE_TAG=v0.1.0-rc.1 make dmg exe`, substituting the intended tag. A tag must match the numeric version. Append `-alpha.1`, `-beta.1` or `-rc.1` for a numbered prerelease. Prereleases are excluded from Latest.
 3. Push one annotated tag. The following example publishes a **prerelease**. For a stable release, use the numeric tag alone, for example `v0.1.0`.
 
 ```sh

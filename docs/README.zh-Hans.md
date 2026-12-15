@@ -17,6 +17,8 @@ Vela 采用 [MyGo](https://mygo.run/zh/docs/native-modules) 原生界面，内�
 
 Vela 默认每天检查一次正式版更新。在**设置**中可关闭自动检查，也可随时点**检查更新**。Vela 会校验应用内下载的安装包。打开安装包后，等同步结束再退出 Vela，将新版拖入“应用程序”并选择替换。
 
+Windows 电脑请按处理器下载（版本号换成实际版本）：Intel 或 AMD 选 `Vela-0.2.1-Windows-x64.exe`，骁龙等 Arm 处理器选 `Vela-0.2.1-Windows-arm64.exe`，下载后直接运行。程序未签名，首次运行时 SmartScreen 可能会提示风险。更新在应用内完成：下载并校验通过后，点**重启以更新**，Vela 会替换 Vela.exe 并重新打开。请把 Vela.exe 放在有写入权限的文件夹，例如用户目录下。
+
 ## 不连网盘，先在本机试一次
 
 在 Mac 上准备好 Go 1.27.5 和 Xcode 命令行工具，进入项目根目录运行以下命令。无需另装 rclone。

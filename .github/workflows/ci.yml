@@ -38,9 +38,12 @@ jobs:
             exit 1
           fi
           go test -short -vet=all ./...
-      - name: Build a test installer on request
+          GOOS=windows go vet ./...
+      - name: Build test installers on request
         if: github.event_name == 'workflow_dispatch'
-        run: make dmg
+        run: |
+          make dmg
+          make exe
       - name: Save the verified installer
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -51,4 +54,15 @@ jobs:
             build/Vela-*-macOS-arm64.dmg.sha256
           if-no-files-found: error
           compression-level: 0
+          retention-days: 3
+      - name: Save the Windows executable
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vela-windows
+          path: |
+            build/Vela-*-Windows-*.exe
+            build/Vela-*-Windows-*.exe.sha256
+            build/Vela-*-Windows-notices.txt
+          if-no-files-found: error
           retention-days: 3
