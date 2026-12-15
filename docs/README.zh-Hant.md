@@ -15,7 +15,7 @@ Vela 採用 [MyGo](https://mygo.run/) 原生介面，內建 [rclone](https://rcl
 
 使用 Apple 晶片的 Mac 可從 GitHub [Releases](https://github.com/UNICKCHENG/Vela/releases) 下載已發布的 DMG 和對應的 `.sha256` 檔。請在下載位置執行 `shasum -a 256 -c Vela-0.2.0-macOS-arm64.dmg.sha256`，並將檔名換成實際名稱。預覽版僅使用臨時簽章，尚未經 Apple 公證。
 
-Vela 預設每天檢查一次正式版更新。你可以在「設定」中關閉自動檢查，或隨時按「檢查更新」。若是私人儲存庫，請以有權限的帳號登入 GitHub CLI，或點選 GitHub 連結自行下載。透過 Vela 下載的安裝檔會自動驗證。打開安裝檔後，請等同步完成再結束 Vela，將新版拖到「應用程式」並選擇「取代」。
+Vela 預設每天檢查一次正式版更新。你可以在「設定」中關閉自動檢查，或隨時按「檢查更新」。透過 Vela 下載的安裝檔會自動驗證。打開安裝檔後，請等同步完成再結束 Vela，將新版拖到「應用程式」並選擇「取代」。
 
 ## 先試試看，不必登入雲端帳號
 

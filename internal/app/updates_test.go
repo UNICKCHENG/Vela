@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"runtime"
 	"testing"
 	"time"
@@ -41,9 +42,9 @@ func TestUpdateSettings(t *testing.T) {
 			t.Fatal(tt.Texts())
 		}
 		capture(t, "updates-"+lang, tt.Image)
-		for _, phase := range []string{"updateAvailable", "downloadingUpdate", "updateReady", "updateAccess"} {
+		for _, phase := range []string{"updateAvailable", "downloadingUpdate", "updateReady", "updateFailed"} {
 			state := updateState{message: phase, release: release, percent: 52}
-			if phase == "updateAccess" {
+			if phase == "updateFailed" {
 				state.release = nil
 			}
 			u.state.Set(state)
@@ -63,7 +64,7 @@ func TestUpdateSettings(t *testing.T) {
 		result       *update.Release
 		err          error
 	}{
-		{"checkUpdates", "updateAccess", nil, update.ErrAccess},
+		{"checkUpdates", "updateFailed", nil, errors.New("503 Service Unavailable")},
 		{"retry", "upToDate", nil, nil},
 		{"checkUpdates", "updateAvailable", release, nil},
 	} {

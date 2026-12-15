@@ -266,7 +266,6 @@
   "downloadingUpdate": "Downloading · {percent}",
   "updateReady": "Verified. Quit Vela, then drag it to Applications.",
   "openInstaller": "Open Installer",
-  "updateAccess": "Sign in to GitHub CLI with repository access or download from GitHub.",
   "updateFailed": "Couldn’t check for updates.",
   "downloadFailed": "Couldn’t get the installer.",
   "updateMismatch": "Update stopped. The installer failed verification.",

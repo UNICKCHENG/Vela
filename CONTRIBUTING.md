@@ -65,7 +65,7 @@ For sync changes, add a regression test beside the affected code. Use the same `
 
 For UI changes, check the 930 × 620 desktop window, keyboard navigation, light and dark appearance, and all five languages. For documentation changes, check relative links and preview the rendered Markdown.
 
-To test the updater against the latest published Apple Silicon DMG, run `VELA_TEST_RELEASE=1 go test -count=1 -run TestPublishedInstaller ./internal/update`. This optional test downloads and verifies the installer in a temporary directory without opening it. Private releases require an authenticated GitHub CLI with repository access. Normal tests use local fixtures.
+To test the updater against the latest published Apple Silicon DMG, run `VELA_TEST_RELEASE=1 go test -count=1 -run TestPublishedInstaller ./internal/update`. This optional test downloads and verifies the installer in a temporary directory without opening it. Normal tests use local fixtures.
 
 ## Continuous integration
 

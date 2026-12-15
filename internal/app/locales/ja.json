@@ -266,7 +266,6 @@
   "downloadingUpdate": "ダウンロード中 · {percent}",
   "updateReady": "検証済み。Vela を終了して「アプリケーション」にドラッグしてください。",
   "openInstaller": "インストーラを開く",
-  "updateAccess": "GitHub CLI にアクセス権のあるアカウントでログインするか、Web からダウンロードしてください。",
   "updateFailed": "アップデートを確認できませんでした。",
   "downloadFailed": "インストーラを取得できませんでした。",
   "updateMismatch": "検証に失敗したため、更新を中止しました。",

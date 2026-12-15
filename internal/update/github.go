@@ -12,7 +12,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -28,10 +27,7 @@ const (
 	api        = "repos/" + repository + "/releases/"
 )
 
-var (
-	ErrAccess  = errors.New("GitHub release unavailable without repository access")
-	ErrInvalid = errors.New("invalid release or installer")
-)
+var ErrInvalid = errors.New("invalid release or installer")
 
 type asset struct {
 	ID           int64
@@ -45,7 +41,7 @@ type Release struct {
 	get     request
 }
 
-// Keep GitHub credentials in gh. Never pass a token to a release asset URL.
+// request fetches a GitHub API endpoint. Tests replace it with fixtures.
 type request func(ctx context.Context, endpoint, accept string, out io.Writer) error
 
 func public(ctx context.Context, endpoint, accept string, out io.Writer) error {
@@ -60,44 +56,21 @@ func public(ctx context.Context, endpoint, accept string, out io.Writer) error {
 		return err
 	}
 	defer resp.Body.Close()
-	switch resp.StatusCode {
-	case http.StatusOK:
-		_, err = io.Copy(out, resp.Body)
-		return err
-	case http.StatusNotFound, http.StatusUnauthorized:
-		return ErrAccess
-	default:
+	if resp.StatusCode != http.StatusOK {
 		return errors.New(resp.Status)
 	}
-}
-
-func authenticated(ctx context.Context, endpoint, accept string, out io.Writer) error {
-	// Finder launches apps without Homebrew on PATH.
-	for _, path := range []string{"/opt/homebrew/bin/gh", "/usr/local/bin/gh"} {
-		if _, err := os.Stat(path); err != nil {
-			continue
-		}
-		cmd := exec.CommandContext(ctx, path, "api", "--hostname", "github.com", "-H", "Accept: "+accept, endpoint)
-		cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
-		cmd.Stdout = out
-		return cmd.Run()
-	}
-	return ErrAccess
+	_, err = io.Copy(out, resp.Body)
+	return err
 }
 
 func Latest(ctx context.Context, current string) (*Release, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	var data bytes.Buffer
-	get := request(authenticated)
-	if err := get(ctx, api+"latest", "application/vnd.github+json", &data); err != nil {
-		data.Reset()
-		get = public
-		if err := get(ctx, api+"latest", "application/vnd.github+json", &data); err != nil {
-			return nil, err
-		}
+	if err := public(ctx, api+"latest", "application/vnd.github+json", &data); err != nil {
+		return nil, err
 	}
-	return latest(data.Bytes(), current, get)
+	return latest(data.Bytes(), current, public)
 }
 
 func latest(data []byte, current string, get request) (*Release, error) {

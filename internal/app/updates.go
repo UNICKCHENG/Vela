@@ -86,8 +86,6 @@ func (a *app) checkUpdates(c *ui.Context) {
 		release, err := u.latest(a.lifetime, version)
 		state := updateState{message: "upToDate"}
 		switch {
-		case errors.Is(err, update.ErrAccess):
-			state.message = "updateAccess"
 		case err != nil:
 			state.message = "updateFailed"
 		case release != nil:
@@ -193,7 +191,7 @@ func (a *app) updateAction() {
 			})
 		case "updateAvailable":
 			ui.PrimaryButton(a.label("getUpdate")).Style(s.FontSize(13), s.Height(28), s.Radius(8)).OnClick(func() { a.downloadUpdate(c, u.state.Peek().release) })
-		case "updateFailed", "updateAccess", "downloadFailed", "updateMismatch":
+		case "updateFailed", "downloadFailed", "updateMismatch":
 			settingsAction(func() string { return "GitHub ↗" }, func() { _ = mygo.Shell.OpenExternal(update.Releases) })
 			settingsAction(a.label("retry"), func() { a.checkUpdates(c) })
 		default:

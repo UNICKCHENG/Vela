@@ -266,7 +266,6 @@
   "downloadingUpdate": "正在下載更新 · {percent}",
   "updateReady": "已驗證。結束 Vela 後拖到「應用程式」取代舊版。",
   "openInstaller": "打開安裝檔",
-  "updateAccess": "請登入 GitHub CLI，或從網頁下載。",
   "updateFailed": "無法檢查更新，請確認網路連線。",
   "downloadFailed": "無法取得安裝檔，請再試一次。",
   "updateMismatch": "安裝檔驗證失敗，已取消更新。",
