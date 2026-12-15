@@ -312,7 +312,11 @@ func (a *app) syncForm(c *ui.Context, names []string, local, cloud, remote, freq
 					})
 				})
 
-				ui.Checkbox(advanced, a.tr("exclude"))
+				ui.Row().Style(row).Children(func() {
+					ui.Checkbox(advanced, a.tr("exclude"))
+					ui.Spacer()
+					ui.Text(a.tr("ignoredAuto")).Style(muted, s.MaxLines(1)).Tooltip(a.tr("ignoredList"))
+				})
 				ui.Show(advanced, func() { ui.TextInput(exclude).Placeholder(".git, node_modules, *.tmp") })
 			})
 		})

@@ -372,6 +372,13 @@ func (a *app) taskDetails(t syncer.Status) {
 		ui.Text(map[string]string{"": a.tr("off"), "full": a.tr("full"), "files": a.tr("files"), "content": a.tr("content")}[t.Crypt])
 	})
 	field(a.tr("frequency"), func() { ui.Text(a.schedule(t.Frequency)) })
+	field(a.tr("ignored"), func() {
+		rules := a.tr("ignoredSystem")
+		if t.Exclude != "" {
+			rules = t.Exclude + " · " + rules
+		}
+		ui.Text(rules).Style(grow, compact).Tooltip(a.tr("ignoredList"))
+	})
 	if t.Message.Key != "" {
 		color := s.Palette.TextMuted
 		if t.State == "error" || t.State == "review" {

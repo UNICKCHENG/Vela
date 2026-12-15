@@ -26,14 +26,34 @@ func (k skips) covers(p string) bool {
 	return false
 }
 
+// systemFiles are what macOS and office apps write beside documents:
+// Finder and Spotlight data, AppleDouble files, folder icons, and the lock
+// and temporary files of Microsoft Office and LibreOffice. rclone lists the
+// carriage return that ends a folder icon's name as ␍.
+var systemFiles = []string{
+	".DS_Store", "._*", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems",
+	".DocumentRevisions-V100", ".apdisk", "Icon\u240d",
+	"~$*", "~WRL*.tmp", "~WRD*.tmp", ".~lock.*#", "Thumbs.db", "desktop.ini",
+}
+
+// rules reports whether a path syncs: it is neither a system file nor
+// excluded by the folder's own patterns.
+func rules(exclude string) (func(string) bool, error) {
+	include, err := engine.Exclusions(strings.Join(systemFiles, ",") + "," + exclude)
+	if err != nil {
+		return nil, errExcludes
+	}
+	return include, nil
+}
+
 func (ep endpoint) snapshot(ctx context.Context, t Task) (Snapshot, error) {
 	var n Snapshot
 	if err := checkLocal(ctx, t); err != nil {
 		return n, err
 	}
-	include, err := engine.Exclusions(t.Exclude)
+	include, err := rules(t.Exclude)
 	if err != nil {
-		return n, errExcludes
+		return n, err
 	}
 	skip, err := unlisted(ctx, diskRoot(t.Local), include)
 	if err != nil {
@@ -159,7 +179,7 @@ func scan(ctx context.Context, vol directory, plain bool, include func(string) b
 	tree := Tree{}
 	// Filter before the engine asks the backend about each file.
 	wanted := func(p string) bool {
-		return !(plain && p == markerName) && path.Base(p) != ".DS_Store" && include(p) && !skip[p]
+		return !(plain && p == markerName) && include(p) && !skip[p]
 	}
 	pending := []string{""}
 	for len(pending) > 0 {
