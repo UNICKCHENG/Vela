@@ -2,6 +2,6 @@
 
 package update
 
-import "errors"
-
-func markDownload(string) error { return errors.ErrUnsupported }
+// Windows has no quarantine attribute to keep: Vela installs the verified
+// executable itself instead of handing it to the user to open.
+func markDownload(string) error { return nil }

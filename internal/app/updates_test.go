@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"runtime"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -15,8 +15,8 @@ import (
 )
 
 func TestUpdateSettings(t *testing.T) {
-	if runtime.GOOS != "darwin" || runtime.GOARCH != "arm64" {
-		t.Skip("Apple Silicon only")
+	if !update.Supported() {
+		t.Skip("no installer for this platform")
 	}
 	old := appVersion
 	appVersion = "0.1.1"
@@ -132,4 +132,21 @@ func TestAutomaticChecks(t *testing.T) {
 	tt.Frame()
 	wait(time.Second, 3)
 	wait(checkInterval, 4)
+}
+
+// A download Vela cannot put in place leaves it running and offers GitHub.
+func TestInstallUpdateFailure(t *testing.T) {
+	a := preview()
+	u := a.updates
+	var c *ui.Context
+	tt := ui.NewTester(func() { c = ui.Current(); a.updateStatus() }, 480, 120)
+	defer tt.Close()
+	u.state.Set(updateState{message: "updateReady", path: filepath.Join(t.TempDir(), "missing")})
+	a.installUpdate(c)
+	a.installUpdate(c)
+	a.jobs.Wait()
+	tt.Frame()
+	if got := u.state.Peek().message; got != "installFailed" || a.relaunch != "" || !tt.HasText(a.tr("installFailed")) {
+		t.Fatalf("state %q, relaunch %q", got, a.relaunch)
+	}
 }

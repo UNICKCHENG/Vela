@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"runtime"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,26 +17,32 @@ import (
 	"vela/internal/proxy"
 )
 
-func fixture(tag, flags, arch string) []byte {
-	return fmt.Appendf(nil, `{"tag_name":"%s",%s"assets":[{"name":"Vela-%s-macOS-%s.dmg","id":42,"size":4,"digest":"sha256:%x"}]}`, tag, flags, strings.TrimPrefix(tag, "v"), arch, sha256.Sum256([]byte("Vela")))
+func fixture(tag, flags, suffix string) []byte {
+	return fmt.Appendf(nil, `{"tag_name":"%s",%s"assets":[{"name":"Vela-%s-%s","id":42,"size":4,"digest":"sha256:%x"}]}`, tag, flags, strings.TrimPrefix(tag, "v"), suffix, sha256.Sum256([]byte("Vela")))
 }
+
+const mac, windows, windowsARM = "macOS-arm64.dmg", "Windows-x64.exe", "Windows-arm64.exe"
 
 func TestLatest(t *testing.T) {
 	for _, tt := range []struct {
-		current, tag, flags, arch string
-		newer, invalid            bool
+		current, tag, flags, asset, platform string
+		newer, invalid                       bool
 	}{
-		{"v0.1.9", "v0.1.10", "", "arm64", true, false},
-		{"v0.2.0-rc.1", "v0.2.0", "", "arm64", true, false},
-		{"v0.2.0", "v0.2.0", "", "arm64", false, false},
-		{"v0.2.0", "v0.1.9", "", "arm64", false, false},
-		{"v0.1.0", "v0.2.0", `"draft":true,`, "arm64", false, true},
-		{"v0.1.0", "v0.2.0", `"prerelease":true,`, "arm64", false, true},
-		{"v0.1.0", "v0.2.0-beta.1", "", "arm64", false, true},
-		{"v0.1.0", "v0.2.0", "", "x86_64", false, true},
-		{"v0.1.0", "../bad", "", "arm64", false, true},
+		{"v0.1.9", "v0.1.10", "", mac, "darwin/arm64", true, false},
+		{"v0.2.0-rc.1", "v0.2.0", "", mac, "darwin/arm64", true, false},
+		{"v0.2.0", "v0.2.0", "", mac, "darwin/arm64", false, false},
+		{"v0.2.0", "v0.1.9", "", mac, "darwin/arm64", false, false},
+		{"v0.1.0", "v0.2.0", `"draft":true,`, mac, "darwin/arm64", false, true},
+		{"v0.1.0", "v0.2.0", `"prerelease":true,`, mac, "darwin/arm64", false, true},
+		{"v0.1.0", "v0.2.0-beta.1", "", mac, "darwin/arm64", false, true},
+		{"v0.1.0", "v0.2.0", "", "macOS-x86_64.dmg", "darwin/arm64", false, true},
+		{"v0.1.0", "../bad", "", mac, "darwin/arm64", false, true},
+		{"v0.1.0", "v0.2.0", "", windows, "windows/amd64", true, false},
+		{"v0.1.0", "v0.2.0", "", windows, "linux/amd64", false, true},
+		{"v0.1.0", "v0.2.0", "", windowsARM, "windows/arm64", true, false},
+		{"v0.1.0", "v0.2.0", "", windows, "windows/arm64", false, true},
 	} {
-		r, err := latest(fixture(tt.tag, tt.flags, tt.arch), tt.current, nil)
+		r, err := latest(fixture(tt.tag, tt.flags, tt.asset), tt.current, tt.platform, nil)
 		if (r != nil) != tt.newer || errors.Is(err, ErrInvalid) != tt.invalid {
 			t.Errorf("%+v: %v, %v", tt, r, err)
 		}
@@ -44,12 +50,9 @@ func TestLatest(t *testing.T) {
 }
 
 func TestInstaller(t *testing.T) {
-	if runtime.GOOS != "darwin" {
-		t.Skip("macOS installer")
-	}
 	dir := t.TempDir()
 	for _, body := range []string{"Vela", "Velo", "Vel", "Vela!"} {
-		r, err := latest(fixture("v0.1.1", "", "arm64"), "v0.1.0", func(ctx context.Context, endpoint, accept string, out io.Writer) error {
+		r, err := latest(fixture("v0.1.1", "", windows), "v0.1.0", "windows/amd64", func(ctx context.Context, endpoint, accept string, out io.Writer) error {
 			if endpoint != api+"assets/42" || accept != "application/octet-stream" {
 				t.Fatal(endpoint, accept)
 			}
@@ -62,7 +65,7 @@ func TestInstaller(t *testing.T) {
 		var percent int
 		path, err := r.Download(t.Context(), dir, func(p int) { percent = p })
 		if body == "Vela" {
-			if err != nil || percent != 100 {
+			if err != nil || percent != 100 || filepath.Base(path) != "Vela.exe" {
 				t.Fatal(err, percent)
 			}
 			if err = os.Remove(path); err != nil {
@@ -95,7 +98,7 @@ func TestPublishedInstaller(t *testing.T) {
 func TestCancelDownload(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	r, err := latest(fixture("v0.1.1", "", "arm64"), "v0.1.0", func(ctx context.Context, endpoint, accept string, out io.Writer) error {
+	r, err := latest(fixture("v0.1.1", "", mac), "v0.1.0", "darwin/arm64", func(ctx context.Context, endpoint, accept string, out io.Writer) error {
 		if _, err := io.WriteString(out, "V"); err != nil {
 			return err
 		}

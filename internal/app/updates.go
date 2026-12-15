@@ -36,7 +36,7 @@ func newUpdates() *updates {
 }
 
 func (a *app) canUpdate() bool {
-	return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" && a.testRoot == "" && appVersion != "dev"
+	return update.Supported() && a.testRoot == "" && appVersion != "dev"
 }
 
 const checkInterval = 24 * time.Hour
@@ -75,7 +75,7 @@ func (a *app) scheduleUpdates(c *ui.Context) {
 func (a *app) checkUpdates(c *ui.Context) {
 	u := a.updates
 	old := u.state.Peek()
-	if old.message == "checkUpdate" || old.message == "downloadingUpdate" || old.message == "updateReady" {
+	if old.message == "checkUpdate" || old.message == "downloadingUpdate" || old.message == "updateReady" || old.message == "installingUpdate" {
 		return
 	}
 	u.state.Set(updateState{message: "checkUpdate", release: old.release})
@@ -133,6 +133,37 @@ func (a *app) downloadUpdate(c *ui.Context, release *update.Release) {
 	}()
 }
 
+// installUpdate replaces the running Vela.exe with the verified download,
+// then quits; Run starts the new one once the state lock is free.
+func (a *app) installUpdate(c *ui.Context) {
+	u := a.updates
+	ready := u.state.Peek()
+	if ready.message != "updateReady" {
+		return
+	}
+	u.state.Set(updateState{message: "installingUpdate", release: ready.release})
+	a.jobs.Add(1)
+	go func() {
+		defer a.jobs.Done()
+		exe, err := os.Executable()
+		if err == nil {
+			err = update.Replace(exe, ready.path)
+		}
+		if a.lifetime.Err() != nil {
+			return
+		}
+		c.Post(func() {
+			if err != nil {
+				u.state.Set(updateState{message: "installFailed", release: ready.release})
+				return
+			}
+			a.relaunch = exe
+			allowForeground()
+			mygo.App.Quit()
+		})
+	}()
+}
+
 func (a *app) updateSetting() {
 	u := a.updates
 	ui.Row().Style(row, s.Height(50)).Children(func() {
@@ -174,7 +205,7 @@ func (a *app) updateAction() {
 	c, u := ui.Current(), a.updates
 	ui.DynamicOn(func() string { return u.state.Get().message }, func(message string) {
 		switch message {
-		case "checkUpdate":
+		case "checkUpdate", "installingUpdate":
 			ui.Spinner()
 		case "downloadingUpdate":
 			settingsAction(a.label("cancel"), func() {
@@ -183,6 +214,10 @@ func (a *app) updateAction() {
 				}
 			})
 		case "updateReady":
+			if runtime.GOOS == "windows" {
+				ui.PrimaryButton(a.label("restartUpdate")).Style(s.FontSize(13), s.Height(28), s.Radius(8)).OnClick(func() { a.installUpdate(c) })
+				return
+			}
 			preferenceButton(a.label("openInstaller"), func() {
 				state := u.state.Peek()
 				if err := mygo.Shell.OpenPath(state.path); err != nil {
@@ -191,7 +226,7 @@ func (a *app) updateAction() {
 			})
 		case "updateAvailable":
 			ui.PrimaryButton(a.label("getUpdate")).Style(s.FontSize(13), s.Height(28), s.Radius(8)).OnClick(func() { a.downloadUpdate(c, u.state.Peek().release) })
-		case "updateFailed", "downloadFailed", "updateMismatch":
+		case "updateFailed", "downloadFailed", "updateMismatch", "installFailed":
 			settingsAction(func() string { return "GitHub ↗" }, func() { _ = mygo.Shell.OpenExternal(update.Releases) })
 			settingsAction(a.label("retry"), func() { a.checkUpdates(c) })
 		default:

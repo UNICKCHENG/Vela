@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"runtime"
 	"slices"
@@ -24,6 +25,7 @@ import (
 	"vela/internal/engine"
 	"vela/internal/l10n"
 	"vela/internal/syncer"
+	"vela/internal/update"
 )
 
 // Run starts the native UI and waits for pending work on exit.
@@ -33,6 +35,10 @@ func Run() {
 		log.Fatal(err)
 	}
 	app := newApp(nil)
+	// An update on Windows leaves the replaced executable beside the new one.
+	if exe, err := os.Executable(); err == nil {
+		update.RemoveReplaced(exe)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 
 	localTest := slices.Contains(os.Args[1:], "--local-test")
@@ -54,6 +60,13 @@ func Run() {
 		app.jobs.Wait()
 		if app.core != nil {
 			app.core.Close()
+		}
+		// Only now: started earlier, the new process would find the state
+		// still locked and refuse to run.
+		if app.relaunch != "" {
+			if cmd := exec.Command(app.relaunch, os.Args[1:]...); cmd.Start() == nil {
+				_ = cmd.Process.Release()
+			}
 		}
 	}()
 	// MyGo shows the first language when the system prefers none of Vela's.
@@ -90,6 +103,8 @@ func Run() {
 }
 
 type app struct {
+	// relaunch is the updated executable to start after quitting.
+	relaunch              string
 	tray                  *desktop.Session
 	updates               *updates
 	lifetime              context.Context
