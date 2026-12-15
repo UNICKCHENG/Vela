@@ -11,6 +11,9 @@ import (
 type Progress struct {
 	// Bytes counts what transfers have copied.
 	Bytes int64
+	// Speed is rclone's average in bytes per second while a transfer
+	// runs, and 0 when none does.
+	Speed int64
 }
 
 func Stats(ctx context.Context) Progress {
@@ -20,6 +23,12 @@ func Stats(ctx context.Context) Progress {
 	}
 	p := Progress{}
 	p.Bytes, _ = out["bytes"].(int64)
+	if _, busy := out["transferring"]; !busy {
+		return p
+	}
+	if speed, _ := out["speed"].(float64); speed >= 1 {
+		p.Speed = int64(speed)
+	}
 	return p
 }
 

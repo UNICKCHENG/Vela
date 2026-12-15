@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"vela/internal/engine"
 	"vela/internal/l10n"
@@ -23,6 +24,12 @@ type Status struct {
 	Done, Total, Updated int64
 	Locked               bool
 	Skipped              *Skips `json:",omitempty"`
+
+	// Rate is the speed of the run's transfers in bytes per second, and
+	// 0 when nothing is being copied. Left is the time they still need at
+	// that speed, and 0 when unknown. Neither is saved.
+	Rate int64         `json:"-"`
+	Left time.Duration `json:"-"`
 }
 
 // Skips lists, sorted, the paths the last plan left alone because they

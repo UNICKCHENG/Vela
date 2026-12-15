@@ -74,6 +74,18 @@ func (a *app) size(n int64) string {
 	return i18n.FormatNumber(a.formatLocale(), value, i18n.NumberOptions{MaxFractionDigits: 1}) + " " + unit
 }
 
+// timeLeft says about how long the copying still needs.
+func (a *app) timeLeft(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return a.tr("timeLeftSeconds")
+	case d < 90*time.Minute:
+		return a.msg("timeLeftMinutes", map[string]any{"count": int(math.Ceil(d.Minutes()))})
+	default:
+		return a.msg("timeLeftHours", map[string]any{"count": int(math.Round(d.Hours()))})
+	}
+}
+
 func (a *app) percent(fraction float64) string {
 	// Do not show 100% until all bytes have arrived.
 	return i18n.FormatNumber(a.formatLocale(), math.Floor(math.Nextafter(fraction*100, 101))/100, i18n.NumberOptions{Percent: true})

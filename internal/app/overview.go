@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
@@ -411,6 +412,13 @@ func (a *app) pair(t syncer.Status) {
 					fraction = float64(t.Done) / float64(t.Total)
 				}
 				ui.ProgressBar(fraction).Style(s.Width(98))
+				if t.Rate > 0 {
+					speed, tip := a.size(t.Rate)+"/s", ""
+					if t.Left > 0 {
+						tip = a.timeLeft(t.Left)
+					}
+					ui.Text(speed).Style(muted, s.FontSize(11), compact).Tooltip(cmp.Or(tip, speed))
+				}
 			} else if t.Updated > 0 {
 				when := a.timestamp(time.Unix(t.Updated, 0))
 				ui.Text(when).Style(muted, s.FontSize(11), compact).Tooltip(when)

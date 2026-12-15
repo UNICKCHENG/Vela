@@ -87,6 +87,53 @@ func TestMixedPlanAppliesEveryChange(t *testing.T) {
 	}
 }
 
+// A transfer reports rclone's measure of its speed and of the time it has
+// left. Both are live only: they fall to 0 when the copying stops and
+// never reach the task file.
+func TestRateFollowsTransfer(t *testing.T) {
+	s, x, r := fixture(t)
+	id := synced(t, s, x, "seed.txt")
+	slowCloud(t, r, 32<<20)
+	write(t, r+"/big.bin", "")
+	if err := os.Truncate(r+"/big.bin", 160<<20); err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var rates []int64
+	var left []time.Duration
+	s.OnChange(func() {
+		for _, v := range s.Statuses() {
+			if v.ID == id && v.Rate > 0 {
+				mu.Lock()
+				rates, left = append(rates, v.Rate), append(left, v.Left)
+				mu.Unlock()
+			}
+		}
+	})
+	run(t, s, id, "", "ok")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(rates) == 0 {
+		t.Fatal("no speed while copying")
+	}
+	// rclone averages over its last seconds, so the latest sample is the
+	// closest to the throttled 32 MiB/s.
+	if got := float64(rates[len(rates)-1]) / (32 << 20); got < .5 || got > 1.5 {
+		t.Fatalf("speed %d B/s, want about %d", rates[len(rates)-1], 32<<20)
+	}
+	if slices.Max(left) <= 0 {
+		t.Fatal("no time left while copying", left)
+	}
+	for _, v := range s.Statuses() {
+		if v.ID == id && (v.Rate != 0 || v.Left != 0) {
+			t.Fatal("speed stayed after the transfer", v.Rate, v.Left)
+		}
+	}
+	if body := read(t, filepath.Join(s.home, id+".json")); strings.Contains(body, `"Rate"`) || strings.Contains(body, `"Left"`) {
+		t.Fatal("saved the live speed")
+	}
+}
+
 // A save during one of several parallel downloads moves to the run's
 // history, and the other downloads land as planned.
 func TestSaveDuringParallelDownloadGoesToHistory(t *testing.T) {

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,6 +24,8 @@ func preview() *app {
 	for i, name := range []string{"设计项目", "照片图库", "工作文档", "代码仓库"} {
 		items = append(items, syncer.Status{Spec: syncer.Spec{Name: name, Cloud: a.clouds.Peek()[i].Name, Local: "~/Documents/" + name, Remote: name, Direction: "both"}, ID: name, State: []string{"run", "ok", "ok", "pause"}[i], Done: 68 << 20, Total: 100 << 20})
 	}
+	// 32 MiB to go at 2.4 MB/s.
+	items[0].Rate, items[0].Left = 2_400_000, 14*time.Second
 	a.tasks.Set(items)
 	return a
 }
@@ -258,10 +261,56 @@ func TestCompactRender(t *testing.T) {
 	}
 }
 
+// A running folder shows how fast it copies under its progress, and no
+// speed while no bytes move.
+func TestOverviewSpeed(t *testing.T) {
+	for _, lang := range []string{"en", "zh-Hans"} {
+		for _, dark := range []bool{false, true} {
+			a := preview()
+			a.chooseLanguage(lang)
+			tt := ui.NewTester(a.view, 930, 620)
+			tt.SetDark(dark)
+			tt.Advance(350 * time.Millisecond)
+			if !tt.HasExactText("2.4 MB/s") {
+				t.Fatal(lang, tt.Texts())
+			}
+			capture(t, "overview-speed-"+lang+map[bool]string{false: "-light", true: "-dark"}[dark], tt.Image)
+			if err := tt.Hover("2.4 MB/s"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Advance(1500 * time.Millisecond)
+			if !tt.HasExactText(a.tr("timeLeftSeconds")) {
+				t.Fatal(lang, "no time left on hover", tt.Texts())
+			}
+			capture(t, "overview-speed-left-"+lang+map[bool]string{false: "-light", true: "-dark"}[dark], tt.Image)
+			tasks := slices.Clone(a.tasks.Peek())
+			tasks[0].Rate = 0
+			a.tasks.Set(tasks)
+			tt.Advance(350 * time.Millisecond)
+			if slices.ContainsFunc(tt.Texts(), func(x string) bool { return strings.HasSuffix(x, "/s") }) {
+				t.Fatal("speed shown while nothing is copied", tt.Texts())
+			}
+			tt.Close()
+		}
+	}
+}
+
 func TestProgressLabels(t *testing.T) {
 	a := newApp(nil)
 	if a.percent(0.999) != "99%" || a.percent(1) != "100%" {
 		t.Fatal("progress")
+	}
+	a.chooseLanguage("en")
+	for d, want := range map[time.Duration]string{
+		14 * time.Second:             "Less than a minute left",
+		61 * time.Second:             "About 2 minutes left",
+		89 * time.Minute:             "About 89 minutes left",
+		2*time.Hour + 20*time.Minute: "About 2 hours left",
+		90 * time.Minute:             "About 2 hours left",
+	} {
+		if got := a.timeLeft(d); got != want {
+			t.Errorf("%v: %q, want %q", d, got, want)
+		}
 	}
 }
 

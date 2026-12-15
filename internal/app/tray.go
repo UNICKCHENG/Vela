@@ -161,6 +161,9 @@ func (a *app) trayFolder(t syncer.Status, open func()) {
 		if t.State == "run" && t.Total > 0 {
 			label = a.percent(min(1, float64(t.Done)/float64(t.Total)))
 		}
+		if t.State == "run" && t.Rate > 0 {
+			label += " · " + a.size(t.Rate) + "/s"
+		}
 		if t.State == "ok" && !t.Locked {
 			ui.Box().Label(label).Tooltip(label).Children(func() { icon("circle-check", 17, green) })
 		} else {

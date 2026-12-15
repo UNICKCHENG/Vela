@@ -200,15 +200,21 @@ func (s *Service) apply(ctx context.Context, t *Task, ep endpoint, now Snapshot,
 	return late, ctx.Err()
 }
 
-// track publishes how much the run has copied, from rclone's accounting
-// of the run's transfers, five times a second until stop is called.
+// track publishes how much the run has copied and its speed, from rclone's
+// accounting of the run's transfers, five times a second until stop is
+// called. The time left is what the run still has to copy at that speed:
+// rclone's own estimate covers only the batch that is running.
 func (s *Service) track(ctx context.Context, id string) (stop func()) {
 	publish := func(p engine.Progress) {
 		s.mu.Lock()
 		t := s.tasks[id]
 		p.Bytes = min(p.Bytes, t.Total)
-		changed := t.Done != p.Bytes
-		t.Done = p.Bytes
+		var left time.Duration
+		if p.Speed > 0 {
+			left = time.Duration(float64(t.Total-p.Bytes) / float64(p.Speed) * float64(time.Second))
+		}
+		changed := t.Done != p.Bytes || t.Rate != p.Speed || t.Left != left
+		t.Done, t.Rate, t.Left = p.Bytes, p.Speed, left
 		s.mu.Unlock()
 		if changed {
 			s.changed()
