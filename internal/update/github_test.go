@@ -6,10 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"vela/internal/proxy"
 )
 
 func fixture(tag, flags, arch string) []byte {
@@ -106,5 +111,28 @@ func TestCancelDownload(t *testing.T) {
 	}
 	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
 		t.Fatal(files, err)
+	}
+}
+
+// Release checks go through the proxy chosen in Settings.
+func TestReleaseCheckUsesProxy(t *testing.T) {
+	var tunnels atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodConnect && r.Host == "api.github.com:443" {
+			tunnels.Add(1)
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	custom, err := proxy.Parse(proxy.ModeCustom, server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = proxy.Set(custom); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = proxy.Set(proxy.Setting{}) })
+	if err = public(t.Context(), api+"latest", "application/json", io.Discard); err == nil || tunnels.Load() != 1 {
+		t.Fatalf("%v, proxy opened %d tunnels", err, tunnels.Load())
 	}
 }

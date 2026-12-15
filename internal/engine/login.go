@@ -110,7 +110,7 @@ func Authorize(ctx context.Context, kind, name string, opts LoginOptions, choose
 		reg = driveLogin(reg, values["scope"])
 		in.State = "client_id"
 	}
-	ctx = Scope(ctx, randomID())
+	ctx = withProxy(Scope(ctx, randomID()), kind, values)
 	for {
 		out, err := fs.BackendConfig(ctx, name, m, reg, answers, in)
 		if ctx.Err() != nil {

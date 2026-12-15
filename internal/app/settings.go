@@ -23,43 +23,51 @@ func (a *app) settings() {
 		ui.Spacer()
 		ui.PrimaryButton(a.label("done")).Style(s.MinWidth(66), s.Height(29), s.Radius(9)).OnClick(a.close)
 	})
-	settingsGroup(func() {
-		ui.Row().Style(row, s.Padding(14, 0, 12, 0)).Children(func() {
-			ui.Text(a.label("appearance")).Style(settingLabel, s.Margin(0, 0, 18, 0))
-			a.themeSetting()
-		})
-		ui.Divider()
-		ui.Row().Style(row, s.Height(62)).Children(func() {
-			ui.Text(a.label("language")).Style(settingLabel)
-			ui.Column().Style(grow, s.Basis(0)).Children(a.languageSetting)
-		})
-	})
-	if a.testRoot == "" {
-		settingsGroup(func() {
-			ui.Row().Style(row, s.Height(50)).Children(func() {
-				ui.Text(a.label("vaultPass")).Style(s.FontSize(14), grow)
-				ui.Show(a.configLocked, func() {
-					preferenceButton(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
-				}, func() {
-					preferenceButton(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
+	// The groups scroll below the title when the window is too short for
+	// them, with the scroll bar in the panel's margin.
+	ui.ScrollView().Style(grow, s.MinHeight(0), s.Margin(0, -16, 0, 0)).Children(func() {
+		ui.Column().Style(s.Gap(16), s.Padding(0, 16, 0, 0)).Children(func() {
+			settingsGroup(func() {
+				ui.Row().Style(row, s.Padding(14, 0, 12, 0)).Children(func() {
+					ui.Text(a.label("appearance")).Style(settingLabel, s.Margin(0, 0, 18, 0))
+					a.themeSetting()
 				})
+				ui.Divider()
+				ui.Row().Style(row, s.Height(62)).Children(func() {
+					ui.Text(a.label("language")).Style(settingLabel)
+					ui.Column().Style(grow, s.Basis(0)).Children(a.languageSetting)
+				})
+				ui.Divider()
+				a.proxySetting()
 			})
-			if a.keychain != nil {
-				ui.Show(func() bool { return !a.configLocked.Get() }, func() {
-					ui.Divider()
-					a.keychainSetting()
+			if a.testRoot == "" {
+				settingsGroup(func() {
+					ui.Row().Style(row, s.Height(50)).Children(func() {
+						ui.Text(a.label("vaultPass")).Style(s.FontSize(14), grow)
+						ui.Show(a.configLocked, func() {
+							preferenceButton(a.label("unlock"), func() { a.dialog.Set("configUnlock") })
+						}, func() {
+							preferenceButton(a.label("changePassword"), func() { a.dialog.Set("changePassword") })
+						})
+					})
+					if a.keychain != nil {
+						ui.Show(func() bool { return !a.configLocked.Get() }, func() {
+							ui.Divider()
+							a.keychainSetting()
+						})
+					}
+					ui.Show(func() bool { return !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
+						ui.Divider()
+						ui.Row().Style(row, s.Height(50)).Children(func() {
+							ui.Text(a.label("rcloneConfig")).Style(s.FontSize(14), grow)
+							preferenceButton(a.label("exportConfig"), func() { a.dialog.Set("export") })
+						})
+					})
 				})
 			}
-			ui.Show(func() bool { return !a.configLocked.Get() && len(a.clouds.Get()) > 0 }, func() {
-				ui.Divider()
-				ui.Row().Style(row, s.Height(50)).Children(func() {
-					ui.Text(a.label("rcloneConfig")).Style(s.FontSize(14), grow)
-					preferenceButton(a.label("exportConfig"), func() { a.dialog.Set("export") })
-				})
-			})
+			settingsGroup(a.about)
 		})
-	}
-	settingsGroup(a.about)
+	})
 }
 
 var settingLabel = s.Of(s.Width(92), s.NoShrink(true), s.FontSize(14))
@@ -159,7 +167,7 @@ func (a *app) languageSetting() {
 	})
 }
 
-func slidingPicker(selected *ui.Signal[int], label func() string, names ...string) ui.Element {
+func slidingPicker[V ui.StringValue](selected *ui.Signal[int], label func() string, names ...V) ui.Element {
 	width := 100 / float32(len(names))
 	slide := ui.Animate(&ui.Transition{Position: true, Animation: ui.Animation{Duration: 170 * time.Millisecond}})
 	segment := s.Of(grow, s.Basis(0), s.Height(32), s.Justify(s.Center), s.Align(s.Center), s.Radius(8),

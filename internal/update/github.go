@@ -17,8 +17,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/netproxy"
 	"golang.org/x/mod/semver"
+
+	"vela/internal/proxy"
 )
 
 const (
@@ -53,7 +54,7 @@ func public(ctx context.Context, endpoint, accept string, out io.Writer) error {
 		return err
 	}
 	req.Header.Set("Accept", accept)
-	client := http.Client{Transport: netproxy.Transport()}
+	client := http.Client{Transport: proxy.Transport()}
 	resp, err := client.Do(req)
 	if err != nil {
 		return err

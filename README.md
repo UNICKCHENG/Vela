@@ -64,6 +64,7 @@ Review the paths and proposed changes before you start. When the same file chang
 - Open **Sync Details → Edit Sync** to change folders, direction, schedule or exclusions. Mac system files and Office temporary files, such as `.DS_Store` and `~$` lock files, are never synced. To change encryption, select a new empty cloud folder. Review the plan before syncing. The previous folder stays intact.
 - Automatic sync checks each folder every five minutes while Vela is open and unlocked. You can set a custom interval of one minute or more, run manually or run once.
 - Press **⌘K** to search the last successful local file index.
+- Vela connects through the proxy in your Mac’s network settings. To connect directly or use another proxy, open **Settings → Proxy** and enter an address such as `127.0.0.1:7890` or `socks5://127.0.0.1:1080`. A password in the address is kept in Keychain. A change applies from the next connection. A sync in progress keeps its connection.
 - To use rclone independently, choose **Settings → rclone → Export Config…**. To include Vela folder keys, complete the first sync, unlock the folders and select the key option. Store the encrypted configuration outside synced folders. On the exported `crypt` remote, open the root for new folders or `data/` for older ones. [Recover files with or without Vela](docs/recovery.md).
 
 ## Platform support

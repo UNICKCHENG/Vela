@@ -4,6 +4,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -27,6 +28,7 @@ import (
 	"github.com/rclone/rclone/lib/encoder"
 
 	"vela/internal/l10n"
+	"vela/internal/proxy"
 )
 
 var Version = fs.VersionTag
@@ -199,11 +201,46 @@ func connect(ctx context.Context, kind, root string, values map[string]string, s
 	if e != nil {
 		return Volume{}, e
 	}
-	f, e := ri.NewFs(ctx, "vela-"+kind+"-"+randomID(), root, m)
+	f, e := ri.NewFs(withProxy(ctx, kind, values), "vela-"+kind+"-"+randomID(), root, m)
 	if e != nil {
 		return Volume{}, classify(ctx, e)
 	}
 	return Volume{backend: f}, nil
+}
+
+// apiHosts holds each cloud backend's main host, the one the system's proxy
+// settings are asked about. An endpoint in the profile takes its place.
+var apiHosts = map[string]string{
+	"drive":    "https://www.googleapis.com",
+	"onedrive": "https://graph.microsoft.com",
+	"dropbox":  "https://api.dropboxapi.com",
+	"s3":       "https://s3.amazonaws.com",
+}
+
+// withProxy has every request of a backend made with ctx, from login to
+// the last transfer, use the proxy chosen in Settings.
+func withProxy(ctx context.Context, kind string, values map[string]string) context.Context {
+	host, ok := apiHosts[kind]
+	if !ok {
+		return ctx
+	}
+	if endpoint := values["endpoint"]; endpoint != "" {
+		host = endpoint
+		if !strings.Contains(host, "://") {
+			host = "https://" + host
+		}
+	}
+	target, err := url.Parse(host)
+	if err != nil {
+		return ctx
+	}
+	p := proxy.For(target)
+	if p == nil {
+		return ctx
+	}
+	ctx, ci := fs.AddConfig(ctx)
+	ci.HTTPProxy = p.String()
+	return ctx
 }
 
 func Local(ctx context.Context, root string) (Volume, error) {

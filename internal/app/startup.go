@@ -32,6 +32,7 @@ func (a *app) startup(ctx context.Context, home string, localTest bool) {
 		a.jobs.Add(1)
 		go func() {
 			defer a.jobs.Done()
+			a.loadProxy()
 			var service *syncer.Service
 			var err error
 			var root string
