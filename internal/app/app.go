@@ -36,7 +36,8 @@ func Run() {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	localTest := slices.Contains(os.Args[1:], "--local-test")
-	if runtime.GOOS == "darwin" && !localTest {
+	// The login Keychain on macOS, the Credential Manager on Windows.
+	if (runtime.GOOS == "darwin" || runtime.GOOS == "windows") && !localTest {
 		app.keychain = mygo.Secrets.Service(vaultService)
 	}
 	if slices.Contains(os.Args[1:], "--test-setup") {

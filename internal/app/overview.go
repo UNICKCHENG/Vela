@@ -110,7 +110,7 @@ func (a *app) layout() {
 					icon("search", 15, s.Palette.TextMuted)
 					ui.Text(a.tr("search")).Style(muted)
 					ui.Spacer()
-					ui.Text("⌘ K").Style(muted, s.NoShrink(true))
+					ui.Text(ui.ShortcutText(ui.Cmd, ui.KeyK)).Style(muted, s.NoShrink(true))
 				})
 				ui.Show(func() bool { return len(tasks.Get()) > 0 || a.page.Get() == "history" }, func() {
 					ui.PrimaryButton(a.tr("addButton")).Style(s.Height(32), s.MinWidth(100), s.NoShrink(true), s.Radius(8)).Label(a.tr("add")).OnClick(a.openAdd)

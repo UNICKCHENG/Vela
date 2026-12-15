@@ -43,11 +43,15 @@ func (a *app) chooseLanguage(tag string) {
 	a.lang.Set(tag)
 }
 
+// macText holds the keys whose text names a Windows or generic feature, with
+// a key+"Mac" variant that names the macOS one.
+var macText = map[string]bool{"device": true, "finder": true, "rememberVault": true, "rememberHint": true, "keychainFailed": true}
+
 func (a *app) tr(key string) string { return a.msg(key, nil) }
 func (a *app) language() string     { return a.lang.Peek() }
 
 func (a *app) msg(key string, args map[string]any) string {
-	if runtime.GOOS == "darwin" && (key == "device" || key == "finder") {
+	if runtime.GOOS == "darwin" && macText[key] {
 		key += "Mac"
 	}
 	return catalog.Format(a.language(), key, args)

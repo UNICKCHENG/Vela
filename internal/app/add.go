@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -25,7 +24,7 @@ type inspection struct {
 }
 
 func (a *app) rememberField(remember *ui.Signal[bool]) {
-	if runtime.GOOS == "darwin" && !syncer.Mobile && a.testRoot == "" {
+	if !syncer.Mobile && a.testRoot == "" {
 		ui.Checkbox(remember, a.tr("rememberFolder"))
 	}
 }
