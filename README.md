@@ -13,7 +13,7 @@ Vela is a native [MyGo](https://mygo.run/) app with [rclone](https://rclone.org/
 
 **Developer preview · macOS first · [MIT](LICENSE)**
 
-For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.2.0-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
+For Apple Silicon, download the DMG and its `.sha256` file from [Releases](https://github.com/UNICKCHENG/Vela/releases) when available. In the download folder, run `shasum -a 256 -c Vela-0.2.1-macOS-arm64.dmg.sha256` with the actual checksum filename. The app is ad hoc signed and has not been notarized by Apple.
 
 Vela checks for stable releases daily. Open **Settings → Check for Updates** to check now or turn off automatic checks. Vela verifies the DMG against GitHub’s SHA-256 digest before you open it. Let sync finish, quit Vela, then drag the new app to Applications and replace the old copy.
 

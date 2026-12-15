@@ -13,7 +13,7 @@ Vela 采用 [MyGo](https://mygo.run/zh/docs/native-modules) 原生界面，内�
 
 **开发预览版 · 优先支持 macOS · [MIT 许可证](../LICENSE)**
 
-版本发布后，使用 Apple 芯片的 Mac 可以从 GitHub [Releases](https://github.com/UNICKCHENG/Vela/releases) 下载 DMG 和同名的 `.sha256` 文件。请先在下载目录运行 `shasum -a 256 -c Vela-0.2.0-macOS-arm64.dmg.sha256`，将文件名换成实际名称。预览版仅做了本机临时签名，尚未通过 Apple 公证。
+版本发布后，使用 Apple 芯片的 Mac 可以从 GitHub [Releases](https://github.com/UNICKCHENG/Vela/releases) 下载 DMG 和同名的 `.sha256` 文件。请先在下载目录运行 `shasum -a 256 -c Vela-0.2.1-macOS-arm64.dmg.sha256`，将文件名换成实际名称。预览版仅做了本机临时签名，尚未通过 Apple 公证。
 
 Vela 默认每天检查一次正式版更新。在**设置**中可关闭自动检查，也可随时点**检查更新**。Vela 会校验应用内下载的安装包。打开安装包后，等同步结束再退出 Vela，将新版拖入“应用程序”并选择替换。
 
