@@ -10,8 +10,8 @@
  <key>CFBundleDevelopmentRegion</key><string>en</string>
  <key>CFBundleLocalizations</key>
  <array><string>zh-Hans</string><string>zh-Hant</string><string>ja</string><string>ko</string><string>en</string></array>
- <key>CFBundleVersion</key><string>4</string>
- <key>CFBundleShortVersionString</key><string>0.1.4</string>
+ <key>CFBundleVersion</key><string>5</string>
+ <key>CFBundleShortVersionString</key><string>0.2.0</string>
  <key>NSHighResolutionCapable</key><true/>
  <key>NSDocumentsFolderUsageDescription</key><string>读取并同步你在“文稿”中选择的文件夹。</string>
  <key>NSDesktopFolderUsageDescription</key><string>读取并同步你在“桌面”中选择的文件夹。</string>
