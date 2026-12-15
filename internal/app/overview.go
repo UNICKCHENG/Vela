@@ -83,7 +83,8 @@ func (a *app) layout() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 		ui.Show(func() bool { return !a.collapsed.Get() }, a.sidebar)
 		ui.Column().Style(grow, s.Background(bg), s.Padding(0, inset)).Children(func() {
-			ui.Row().Style(toolbar(66)).DragWindow().Children(func() {
+			// The window buttons of Windows sit at the right end of the toolbar.
+			ui.Row().Style(toolbar(66), s.Dynamic(func() s.Attr { return s.Margin(0, max(0, bar.Get().Right+8-inset), 0, 0) })).DragWindow().Children(func() {
 				ui.Show(a.collapsed, func() {
 					ui.Box().Style(s.NoShrink(true), s.Dynamic(func() s.Attr {
 						return s.Padding(0, 0, 0, max(0, bar.Get().Left+10-inset))

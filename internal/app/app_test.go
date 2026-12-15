@@ -493,3 +493,21 @@ func TestSidebarTitleBar(t *testing.T) {
 	}
 	check("sidebarHide", 0, 27)
 }
+
+func TestWindowsCaptionButtons(t *testing.T) {
+	a := preview()
+	tt := ui.NewTester(a.view, 930, 620)
+	defer tt.Close()
+	// Windows draws minimize, maximize and close at the top right, filling the title bar.
+	tt.SetTitleBar(ui.TitleBar{Right: 138, Height: 54, Bottom: 54})
+	for _, collapsed := range []bool{false, true} {
+		a.collapsed.Set(collapsed)
+		tt.Frame()
+		for _, key := range []string{"search", "add"} {
+			r, ok := tt.Find(a.tr(key))
+			if !ok || r.X+r.W > 930-138 {
+				t.Errorf("collapsed %v: %s at %+v overlaps the window buttons", collapsed, key, r)
+			}
+		}
+	}
+}
