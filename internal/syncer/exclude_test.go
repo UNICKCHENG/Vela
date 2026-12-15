@@ -51,8 +51,7 @@ func TestSystemFilesAreIgnored(t *testing.T) {
 	}
 	write(t, x.Local+"/report.docx", "doc")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	write(t, r+"/._remote.txt", "junk")
 	run(t, s, id, "", "ok")
 	if got := read(t, r+"/report.docx"); got != "doc" {
@@ -82,8 +81,7 @@ func TestNewlyExcludedFileIsKept(t *testing.T) {
 		write(t, x.Local+"/"+name, name)
 	}
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	x.Exclude = "a.txt"
 	rev, err := s.PreviewEdit(t.Context(), id, x, "")
 	if err != nil {

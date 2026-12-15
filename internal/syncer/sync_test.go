@@ -80,11 +80,7 @@ func TestBidirectional(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/a", "from mac")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	if _, err := os.Stat(r); !os.IsNotExist(err) {
-		t.Fatal("preview wrote data")
-	}
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, r+"/a") != "from mac" {
 		t.Fatal("upload")
 	}
@@ -142,8 +138,7 @@ func TestDeletionsSyncIntoHistory(t *testing.T) {
 				write(t, x.Local+"/"+name, "v-"+name)
 			}
 			id := add(t, s, x, "")
-			run(t, s, id, "", "review")
-			run(t, s, id, s.Plan(id).Digest, "ok")
+			run(t, s, id, "", "ok")
 			remove(t, x.Local+"/a")
 			run(t, s, id, "", "ok")
 			if _, err := os.Stat(r + "/a"); !os.IsNotExist(err) {
@@ -185,8 +180,7 @@ func TestRecovery(t *testing.T) {
 	const pass = "temporary-test-secret"
 	write(t, x.Local+"/隐私.txt", "hello Vela")
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if strings.Contains(read(t, s.home+"/"+id+".json"), pass) {
 		t.Fatal("leak")
 	}
@@ -207,8 +201,7 @@ func TestRecovery(t *testing.T) {
 		t.Fatal(e)
 	}
 	id = add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, x.Local+"/隐私.txt") != "hello Vela" {
 		t.Fatal("restore")
 	}
@@ -246,11 +239,7 @@ func TestGuards(t *testing.T) {
 			t.Fatal(p)
 		}
 	}
-	x := Spec{Direction: "both"}
 	m := Tree{"a": File{Size: 1}}
-	if _, e := compare(x, nil, Snapshot{Local: m, Remote: m}, "conflict", nil); e == nil {
-		t.Fatal("unsafe merge")
-	}
 	if _, e := compare(Spec{Direction: "up", Mirror: true}, nil, Snapshot{Local: Tree{}, Remote: m}, "conflict", nil); e == nil {
 		t.Fatal("empty mirror")
 	}
@@ -272,13 +261,8 @@ func TestResumeFirstVerifiedSubset(t *testing.T) {
 	}
 	s.tasks[id].Marker = marker{ID: id}
 	write(t, r+"/a", "content")
-	run(t, s, id, "", "review")
-	p := s.Plan(id)
-	if len(p.Changes) != 1 || p.Changes[0].Path != "b" {
-		t.Fatal(p)
-	}
-	run(t, s, id, p.Digest, "ok")
-	if read(t, r+"/b") != "more" {
+	run(t, s, id, "", "ok")
+	if s.History()[0].Message != verifiedChanges.Count(1) || read(t, r+"/b") != "more" {
 		t.Fatal("did not resume")
 	}
 }
@@ -317,8 +301,7 @@ func TestReplacedAndMissingEndpoints(t *testing.T) {
 	if _, e := s.Add(t.Context(), x, ""); e == nil {
 		t.Fatal("overlap")
 	}
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if e := os.Rename(r, r+"-offline"); e != nil {
 		t.Fatal(e)
 	}
@@ -343,6 +326,12 @@ func TestReplacedAndMissingEndpoints(t *testing.T) {
 
 func TestStaleApprovalAndExclusions(t *testing.T) {
 	s, x, r := fixture(t)
+	// Replacing a cloud file on a first upload waits for review.
+	x.Direction = "up"
+	if err := os.Mkdir(r, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, r+"/file", "cloud")
 	x.Exclude = "*.tmp,node_modules"
 	if err := os.Mkdir(x.Local+"/node_modules", 0700); err != nil {
 		t.Fatal(err)
@@ -358,7 +347,7 @@ func TestStaleApprovalAndExclusions(t *testing.T) {
 	}
 	write(t, x.Local+"/file", "two")
 	run(t, s, id, p.Digest, "review")
-	if _, err := os.Stat(r); !os.IsNotExist(err) {
+	if read(t, r+"/file") != "cloud" {
 		t.Fatal("stale consent")
 	}
 	if e := os.Symlink(x.Local+"/file", x.Local+"/symlink"); e != nil {
@@ -403,8 +392,7 @@ func TestContentEncryptionAndReinstall(t *testing.T) {
 	}
 	write(t, x.Local+"/notes/project.txt", "private document")
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if raw := read(t, r+"/notes/project.txt.bin"); strings.Contains(raw, "private document") {
 		t.Fatal("unencrypted document")
 	}
@@ -423,8 +411,7 @@ func TestContentEncryptionAndReinstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	id = add(t, fresh, x, pass)
-	run(t, fresh, id, "", "review")
-	run(t, fresh, id, fresh.Plan(id).Digest, "ok")
+	run(t, fresh, id, "", "ok")
 	if read(t, x.Local+"/notes/project.txt") != "private document" {
 		t.Fatal("restore failed")
 	}
@@ -475,8 +462,7 @@ func TestLocalWorkspace(t *testing.T) {
 		t.Fatal("test allowed outside local directory")
 	}
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, root+"/Cloud/Demo/Hello.txt") != read(t, x.Local+"/Hello.txt") {
 		t.Fatal("test upload failed")
 	}
@@ -490,8 +476,7 @@ func TestLocalWorkspace(t *testing.T) {
 	}
 	x.Local = root + "/Restore"
 	id = add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, x.Local+"/FromCloud.txt") != "download" {
 		t.Fatal("test restore failed")
 	}
@@ -502,8 +487,7 @@ func TestEncryptedRetryAfterCloudUnavailable(t *testing.T) {
 	x.Crypt = "full"
 	write(t, x.Local+"/notes.txt", "original")
 	id := add(t, s, x, "fixture password")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if err := os.Rename(remote, remote+"-offline"); err != nil {
 		t.Fatal(err)
 	}

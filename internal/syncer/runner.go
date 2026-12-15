@@ -162,10 +162,10 @@ func (s *Service) execute(ctx context.Context, t *Task, secret, approval string)
 	if err != nil {
 		return empty, err
 	}
-	// A first run, a mass removal or an unexpected overwrite requires a
-	// matching fresh plan. A run after a stopped one plans from the files
-	// it finds, so the journal it left needs no review.
-	if (Mobile || t.Base == nil || p.Risk || approval != "") && p.Digest != approval {
+	// A mass removal or an unexpected overwrite requires a matching fresh
+	// plan. A run after a stopped one plans from the files it finds, so the
+	// journal it left needs no review.
+	if (Mobile || p.Risk || approval != "") && p.Digest != approval {
 		return p, review
 	}
 	if ep.create {
@@ -360,16 +360,10 @@ func (ep endpoint) plan(ctx context.Context, t *Task, secret, label string) (p P
 	if t.Crypt != "" && ep.create && len(now.Local) == 0 {
 		return Plan{}, now, errEncryptEmpty
 	}
-	if t.FromCloud && t.Base == nil && t.Marker.ID == "" && len(now.Remote) == 0 {
+	if t.Direction == "down" && t.Base == nil && t.Marker.ID == "" && len(now.Remote) == 0 {
 		return Plan{}, now, errNoCloudFiles
 	}
-	base := t.Base
-	// A persisted marker means this task already passed the initial empty-side check.
-	// After an interrupted first run either side may have a verified subset.
-	if base == nil && t.Marker.ID != "" && t.Direction == "both" {
-		base = &Snapshot{}
-	}
-	p, err = compare(t.Spec, base, now, label, ep.exists(ctx, t))
+	p, err = compare(t.Spec, t.Base, now, label, ep.exists(ctx, t))
 	if err != nil {
 		return Plan{}, now, err
 	}

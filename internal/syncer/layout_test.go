@@ -24,8 +24,7 @@ func TestEncryptedLayoutAndMarkers(t *testing.T) {
 	}
 	write(t, x.Local+"/verify", "a real file")
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	m := s.tasks[id].Marker
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -117,8 +116,7 @@ func TestEncryptedMarkerConverges(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(t, root+"/.vela.json", string(data))
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if s.tasks[id].Marker != stopped {
 		t.Fatal("marker", s.tasks[id].Marker)
 	}

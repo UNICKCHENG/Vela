@@ -25,8 +25,7 @@ func TestExistingCryptRemote(t *testing.T) {
 	x.Crypt = ""
 	write(t, x.Local+"/sample.txt", "local fixture")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if _, err = os.Stat(filepath.Join(filepath.Dir(root), "encrypted", x.Remote, "sample.txt")); !os.IsNotExist(err) {
 		t.Fatal("plain file found")
 	}

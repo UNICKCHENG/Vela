@@ -134,8 +134,7 @@ func TestS3EndToEnd(t *testing.T) {
 		write(t, filepath.Join(local, name), "odd "+name)
 	}
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	downloaded(0, "first upload")
 	before := digest(s.tasks[id].Base)
 	denied.Store(true)
@@ -167,10 +166,8 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	x.Local = restore
-	x.FromCloud = true
 	other := add(t, second, x, pass)
-	run(t, second, other, "", "review")
-	run(t, second, other, second.Plan(other).Digest, "ok")
+	run(t, second, other, "", "ok")
 	if read(t, filepath.Join(restore, "旅行.txt")) != "second" {
 		t.Fatal("restore failed")
 	}
@@ -195,8 +192,7 @@ func TestS3EndToEnd(t *testing.T) {
 		write(t, filepath.Join(plain.Local, name), "plain "+name)
 	}
 	pid := add(t, s, plain, "")
-	run(t, s, pid, "", "review")
-	run(t, s, pid, s.Plan(pid).Digest, "ok")
+	run(t, s, pid, "", "ok")
 	for _, name := range odd {
 		if read(t, filepath.Join(cloud, "vela-bucket", "Plain", name)) != "plain "+name {
 			t.Fatal("object key", name)
@@ -206,13 +202,11 @@ func TestS3EndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	plain.Local = filepath.Join(root, "plain-restore")
-	plain.FromCloud = true
 	if err := os.Mkdir(plain.Local, 0700); err != nil {
 		t.Fatal(err)
 	}
 	pid = add(t, s, plain, "")
-	run(t, s, pid, "", "review")
-	run(t, s, pid, s.Plan(pid).Digest, "ok")
+	run(t, s, pid, "", "ok")
 	for _, name := range odd {
 		if read(t, filepath.Join(plain.Local, name)) != "plain "+name {
 			t.Fatal("plain round trip", name)

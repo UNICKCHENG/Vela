@@ -46,7 +46,7 @@ func (s *Service) PreviewEdit(ctx context.Context, id string, spec Spec, passwor
 	if relink && s.interrupted(id) {
 		return nil, interrupted
 	}
-	local, err := s.prepare(ctx, spec, relink)
+	local, err := s.prepare(ctx, spec)
 	if err != nil {
 		return nil, err
 	}

@@ -46,7 +46,6 @@ var (
 	errMissingLocal     = l10n.New("missingLocal", "the local folder is missing or holds a symbolic link")
 	errLocalUnavailable = l10n.New("localUnavailable", "the local folder is unavailable")
 	errReplaced         = l10n.New("replaced", "the local folder was replaced or cannot be accessed")
-	errNeedEmptyLocal   = l10n.New("needEmptyLocal", "choose an empty local folder for the first two-way link")
 	errHistoryDir       = l10n.New("historyDir", "could not create the local history folder")
 	errHistoryAccess    = l10n.New("historyPermissions", "the history folder is not private")
 
@@ -61,7 +60,6 @@ var (
 	errBucketHistory = l10n.New("chooseBucketFolder", "choose a folder inside the bucket to keep encrypted history there")
 	errUnlockFirst   = l10n.New("unlockFirst", "unlock the encrypted folder first")
 
-	errFirstEmpty    = l10n.New("firstEmpty", "the first two-way sync needs one empty side")
 	errEmptySource   = l10n.New("emptySource", "the source folder is empty; stopped to protect the destination")
 	errEncryptEmpty  = l10n.New("encryptEmpty", "a new encrypted folder needs at least one local file")
 	errNoCloudFiles  = l10n.New("noCloudFiles", "no files in the cloud folder")

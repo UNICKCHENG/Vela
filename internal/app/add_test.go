@@ -179,8 +179,6 @@ func TestAddFollowsEncryptedCloud(t *testing.T) {
 	typeInto(a.tr("minimum"), secret)
 	typeInto(a.tr("repeatHint"), secret)
 	click("检查变更")
-	waitFor("确认同步")
-	click("确认同步")
 	waitFor("同步已完成")
 	click("同步详情")
 	click("移除同步")
@@ -198,11 +196,9 @@ func TestAddFollowsEncryptedCloud(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	capture(t, "add-encrypted-cloud", tt.Image)
 	click("检查变更")
-	waitFor("确认同步")
-	click("确认同步")
 	waitFor("同步已完成")
 	got := service.Statuses()
-	if len(got) != 1 || !got[0].FromCloud || got[0].Crypt != "full" || got[0].Direction != "both" {
+	if len(got) != 1 || got[0].Crypt != "full" || got[0].Direction != "both" {
 		t.Fatal("restored task", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(root, "Restore", "Hello.txt")); err != nil || len(b) == 0 {

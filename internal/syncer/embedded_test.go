@@ -16,8 +16,7 @@ func TestInterruptedRunConverges(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/one", "first")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	write(t, x.Local+"/one", "next")
 	op := Operation{Run: "fixture", Path: "one", Action: "up", Phase: "backup", History: "fixture/one"}
 	if err := s.journal(id, op); err != nil {
@@ -33,8 +32,7 @@ func TestBackupFailureKeepsBaseline(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/one", "first")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	before := digest(s.tasks[id].Base)
 	write(t, r+"/one", "cloud rewrite")
 	write(t, filepath.Join(filepath.Dir(x.Local), ".vela-history"), "occupied")
@@ -50,8 +48,7 @@ func TestNoExternalBinary(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/note", "content")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, r+"/note") != "content" {
 		t.Fatal("did not sync")
 	}
@@ -143,8 +140,7 @@ func TestUnavailableAccountPausesBeforeScheduling(t *testing.T) {
 	x.Frequency = "1m"
 	write(t, x.Local+"/note", "content")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	write(t, s.c.File, "[test]\ntype = unsupported\n")
 	if _, err := s.Clouds(t.Context()); err != nil {
 		t.Fatal(err)
@@ -161,8 +157,7 @@ func TestRestartDuringVerification(t *testing.T) {
 	s, x, r := fixture(t)
 	write(t, x.Local+"/note", "old")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	base := digest(s.tasks[id].Base)
 	write(t, x.Local+"/note", "new")
 	write(t, r+"/note", "incomplete")
@@ -204,8 +199,7 @@ func TestEncryptedCloudHistory(t *testing.T) {
 	const pass = "fixture password"
 	write(t, x.Local+"/file", "first")
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	write(t, x.Local+"/file", "second")
 	run(t, s, id, "", "ok")
 	ctx := t.Context()

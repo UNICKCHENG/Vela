@@ -10,8 +10,7 @@ func TestEditPreviewAndRescan(t *testing.T) {
 	s, x, old := fixture(t)
 	write(t, x.Local+"/one", "original")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	x = s.Statuses()[0].Spec
 	before := read(t, s.home+"/"+id+".json")
 	x.Crypt = "files"
@@ -67,8 +66,7 @@ func TestEditDirectionAndMirror(t *testing.T) {
 	x.Direction = "up"
 	write(t, x.Local+"/keep", "local")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	write(t, root+"/extra", "cloud")
 	run(t, s, id, "", "ok")
 	x = s.Statuses()[0].Spec
@@ -99,10 +97,8 @@ func TestEditDownloadToTwoWay(t *testing.T) {
 	}
 	write(t, root+"/one", "original")
 	x.Direction = "down"
-	x.FromCloud = true
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	x = s.Statuses()[0].Spec
 	x.Direction = "both"
 	write(t, x.Local+"/two", "local")

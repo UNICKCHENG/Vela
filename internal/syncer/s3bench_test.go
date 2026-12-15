@@ -75,8 +75,7 @@ func BenchmarkS3(b *testing.B) {
 					fill(x.Local)
 					c.slow.Store(false)
 					id := add(b, c.s, x, "")
-					run(b, c.s, id, "", "review")
-					run(b, c.s, id, c.s.Plan(id).Digest, "ok")
+					run(b, c.s, id, "", "ok")
 					c.slow.Store(true)
 					c.rescan(b, id)
 				}
@@ -90,8 +89,7 @@ func BenchmarkS3(b *testing.B) {
 				fill(src.Local)
 				c.slow.Store(false)
 				id := add(b, c.s, src, "")
-				run(b, c.s, id, "", "review")
-				run(b, c.s, id, c.s.Plan(id).Digest, "ok")
+				run(b, c.s, id, "", "ok")
 				if err := c.s.Remove(id); err != nil {
 					b.Fatal(err)
 				}

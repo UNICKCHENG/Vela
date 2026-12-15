@@ -28,8 +28,7 @@ func portableFixture(t *testing.T, mode string) (*Service, Spec, string) {
 	x.Crypt = mode
 	write(t, filepath.Join(x.Local, "旅行.txt"), "original")
 	id := add(t, s, x, "temporary folder password")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	return s, x, id
 }
 

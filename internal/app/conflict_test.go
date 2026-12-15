@@ -49,8 +49,7 @@ func TestConflictCopiesFollowLanguage(t *testing.T) {
 			tt.Advance(100 * time.Millisecond)
 		}
 	}
-	sync("", "review")
-	sync(service.Plan(id).Digest, "ok")
+	sync("", "ok")
 	for _, tag := range []string{"ja", "en"} {
 		a.chooseLanguage(tag)
 		tt.Advance(100 * time.Millisecond)

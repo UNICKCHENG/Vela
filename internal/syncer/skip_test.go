@@ -52,8 +52,7 @@ func TestUnsupportedEntriesAreSkipped(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	for _, name := range odd {
 		if read(t, filepath.Join(r, name)) != "v-"+name {
 			t.Fatal("name not synced", name)
@@ -181,8 +180,7 @@ func TestDuplicateCloudNameIsSkipped(t *testing.T) {
 	write(t, r+"/docs/twice.txt", "one of two")
 	write(t, r+"/docs/once.txt", "only one")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if read(t, x.Local+"/docs/once.txt") != "only one" {
 		t.Fatal("other files stopped syncing")
 	}

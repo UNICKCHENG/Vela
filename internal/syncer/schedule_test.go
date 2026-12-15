@@ -20,8 +20,7 @@ func TestCustomFrequency(t *testing.T) {
 	x.Frequency = "23m"
 	write(t, x.Local+"/notes.txt", "first")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	first := time.Unix(s.Statuses()[0].Updated, 0)
 	if next := s.runDue(first.Add(time.Minute)); !next.Equal(first.Add(23 * time.Minute)) {
 		t.Fatal("deadline", next)
@@ -67,27 +66,17 @@ func TestLinkExistingEncryptedFolder(t *testing.T) {
 	x.Crypt = "full"
 	write(t, x.Local+"/doc.txt", "source")
 	id := add(t, s, x, password)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if err := s.Remove(id); err != nil {
 		t.Fatal(err)
-	}
-	x.FromCloud = true
-	if _, err := s.Add(t.Context(), x, password); err == nil {
-		t.Fatal("accepted non-empty local folder")
 	}
 	x.Local = filepath.Join(filepath.Dir(x.Local), "new-mac")
 	if err := os.Mkdir(x.Local, 0700); err != nil {
 		t.Fatal(err)
 	}
 	id = add(t, s, x, password)
-	run(t, s, id, "", "review")
-	p := s.Plan(id)
-	if len(p.Changes) != 1 || p.Changes[0].Action != "down" {
-		t.Fatal("unsafe first sync", p)
-	}
-	run(t, s, id, p.Digest, "ok")
-	if read(t, x.Local+"/doc.txt") != "source" {
+	run(t, s, id, "", "ok")
+	if s.History()[0].Message != verifiedChanges.Count(1) || read(t, x.Local+"/doc.txt") != "source" {
 		t.Fatal("not restored")
 	}
 	write(t, x.Local+"/doc.txt", "new version")
@@ -104,8 +93,7 @@ func TestErrorRetriesWithBackoff(t *testing.T) {
 	x.Frequency = "3m"
 	write(t, x.Local+"/a", "one")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	if err := os.Rename(r, r+"-offline"); err != nil {
 		t.Fatal(err)
 	}

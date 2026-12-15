@@ -17,8 +17,7 @@ func TestMetadataOnlyChangeIsNotAChange(t *testing.T) {
 	}
 	write(t, r+"/photo.jpg", "remote")
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	file := x.Local + "/photo.jpg"
 	// Finder tags, quarantine flags and permission changes touch only ctime.
 	if err := unix.Setxattr(file, "user.vela-test", []byte("tag"), 0); err != nil {

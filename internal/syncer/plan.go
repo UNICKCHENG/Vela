@@ -17,7 +17,6 @@ type Spec struct {
 	Remember                                                         bool `json:",omitempty"`
 	Name, Local, Cloud, Remote, Direction, Frequency, Crypt, Exclude string
 	Mirror                                                           bool
-	FromCloud                                                        bool `json:",omitempty"`
 }
 
 type File struct {
@@ -82,9 +81,6 @@ func same(a, b File) bool {
 func compare(s Spec, old *Snapshot, now Snapshot, label string, exists func(string) bool) (Plan, error) {
 	var p Plan
 	l, r := now.Local, now.Remote
-	if old == nil && s.Direction == "both" && len(l) > 0 && len(r) > 0 {
-		return p, errFirstEmpty
-	}
 	if s.Direction == "up" && len(l) == 0 && len(r) > 0 || s.Direction == "down" && len(r) == 0 && len(l) > 0 {
 		return p, errEmptySource
 	}
@@ -132,11 +128,14 @@ func compare(s Spec, old *Snapshot, now Snapshot, label string, exists func(stri
 				op = "removeLocal"
 			}
 		case "both":
-			// As in rclone bisync, a changed file wins over a deletion and
-			// a file deleted on both sides needs nothing.
+			// As in rclone bisync, a changed file wins over a deletion. A
+			// file deleted on both sides needs nothing, and so does one
+			// that is the same on both, as most are on a first run.
 			switch {
 			case x && y && lc && rc:
-				op = "conflict"
+				if !same(a, b) {
+					op = "conflict"
+				}
 			case x && lc:
 				op = "up"
 			case y && rc:

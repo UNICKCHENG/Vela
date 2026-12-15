@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func (s *Service) prepare(ctx context.Context, spec Spec, initial bool) (string, error) {
+func (s *Service) prepare(ctx context.Context, spec Spec) (string, error) {
 	if e := validate(spec); e != nil {
 		return "", e
 	}
@@ -28,23 +28,11 @@ func (s *Service) prepare(ctx context.Context, spec Spec, initial bool) (string,
 	if err != nil {
 		return "", err
 	}
-	if initial && spec.FromCloud && spec.Direction == "both" {
-		// A new Mac may have only Finder metadata in its destination.
-		entries, err := os.ReadDir(spec.Local)
-		if err != nil {
-			return "", errLocalUnavailable
-		}
-		for _, entry := range entries {
-			if entry.Name() != ".DS_Store" {
-				return "", errNeedEmptyLocal
-			}
-		}
-	}
 	return local, nil
 }
 
 func (s *Service) Add(ctx context.Context, spec Spec, secret string) (string, error) {
-	local, err := s.prepare(ctx, spec, true)
+	local, err := s.prepare(ctx, spec)
 	if err != nil {
 		return "", err
 	}

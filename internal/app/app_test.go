@@ -122,24 +122,23 @@ func TestLocalTestUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	click("重试")
-	// An empty cloud folder starts from this Mac and offers encryption.
+	// An empty cloud folder offers encryption, and has nothing to download.
 	waitFor("云端加密")
 	waitFor(a.tr("emptyCloud"))
-	if !tt.HasExactText("仅上传") || tt.HasExactText("仅下载") || len(service.Statuses()) != 0 {
+	if !tt.HasExactText("仅上传") || len(service.Statuses()) != 0 {
 		t.Fatal(tt.Texts())
 	}
+	click("仅下载")
+	waitFor(a.tr("noCloudFiles"))
+	click("双向同步")
+	waitFor(a.tr("emptyCloud"))
 	capture(t, "local-form", tt.Image)
 	click("启用云端加密")
 	tt.Advance(300 * time.Millisecond)
 	capture(t, "local-encryption", tt.Image)
 	click("启用云端加密")
+	// A first sync with nothing to replace or remove starts right away.
 	click("检查变更")
-	waitFor("确认同步")
-	capture(t, "local-review", tt.Image)
-	if _, e := os.Stat(filepath.Join(root, "Cloud", "Demo")); !os.IsNotExist(e) {
-		t.Fatal("preview wrote to target")
-	}
-	click("确认同步")
 	waitFor("同步已完成")
 	if b, e := os.ReadFile(filepath.Join(root, "Cloud", "Demo", "Hello.txt")); e != nil || len(b) == 0 {
 		t.Fatal("missing synced file", e)
@@ -192,9 +191,6 @@ func TestLocalTestUI(t *testing.T) {
 		t.Fatal("offered encryption for a folder with files", tt.Texts())
 	}
 	capture(t, "add-cloud-files", tt.Image)
-	// Files on both sides keep the first two-way sync from starting.
-	click("检查变更")
-	waitFor(a.tr("needEmptyLocal"))
 	click("Local")
 	click("Restore")
 	tt.Advance(250 * time.Millisecond)
@@ -206,10 +202,8 @@ func TestLocalTestUI(t *testing.T) {
 	waitFor("分钟")
 	capture(t, "linked", tt.Image)
 	click("检查变更")
-	waitFor("确认同步")
-	click("确认同步")
 	waitFor("同步已完成")
-	if got := service.Statuses(); len(got) != 1 || !got[0].FromCloud || got[0].Frequency != "17m" {
+	if got := service.Statuses(); len(got) != 1 || got[0].Direction != "both" || got[0].Frequency != "17m" {
 		t.Fatal("linked task", got)
 	}
 	if b, err := os.ReadFile(filepath.Join(root, "Restore", "Hello.txt")); err != nil || len(b) == 0 {

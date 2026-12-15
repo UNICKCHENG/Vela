@@ -26,7 +26,7 @@ func validate(s Spec) error {
 	if !validLocal(s.Local) || !validPath(s.Remote) || !engine.ValidName(s.Cloud) {
 		return errChooseChild
 	}
-	if (s.FromCloud && s.Direction == "up") || (s.Mirror && s.Direction == "both") ||
+	if (s.Mirror && s.Direction == "both") ||
 		(s.Direction != "both" && s.Direction != "up" && s.Direction != "down") ||
 		(s.Crypt != "" && !engine.ValidCryptMode(s.Crypt)) {
 		return errOptions

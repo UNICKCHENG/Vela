@@ -54,8 +54,7 @@ func TestDamagedCloudBlockKeepsFolderUnlocked(t *testing.T) {
 	text := strings.Repeat("local copy ", 1<<13)
 	write(t, x.Local+"/notes.txt", text)
 	id := add(t, s, x, pass)
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	damage(t, r)
 	// The damaged copy is backed up as stored and replaced by the local one.
 	run(t, s, id, "", "review")

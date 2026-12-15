@@ -25,8 +25,7 @@ func synced(t *testing.T, s *Service, x Spec, files ...string) string {
 		write(t, filepath.Join(x.Local, name), "base")
 	}
 	id := add(t, s, x, "")
-	run(t, s, id, "", "review")
-	run(t, s, id, s.Plan(id).Digest, "ok")
+	run(t, s, id, "", "ok")
 	return id
 }
 

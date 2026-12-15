@@ -14,9 +14,9 @@ First identify how the cloud folder was created. Leave the original files in pla
 ## Reconnect a Vela folder
 
 1. Sign in to the same cloud account on the new Mac, select the same drive or reconnect the same S3 endpoint and bucket. You can also import your existing rclone configuration.
-2. Choose **Add Sync** and select the original cloud folder. Vela finds its files and starts from the cloud. For a Vela-encrypted folder, choose the root containing `.vela.json`. Leave the objects inside it untouched.
-3. Select an empty local folder. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
-4. If prompted, enter the original folder password. Vela opens the folder with [rclone crypt](https://rclone.org/crypt/) and decrypts its copy of `.vela.json`. A wrong password stops here, before the plan. Review the download list, then click **Start Sync**. Vela establishes a new local baseline after the initial transfer and a rescan match the plan.
+2. Choose **Add Sync** and select the original cloud folder. Vela finds its files. For a Vela-encrypted folder, choose the root containing `.vela.json`. Leave the objects inside it untouched.
+3. Select a local folder. An empty one receives every file. One that already has files merges with the cloud, and a file that differs keeps both versions. Choose **Two-Way** to continue syncing after the restore or **Download Only** to leave the cloud unchanged.
+4. If prompted, enter the original folder password. Vela opens the folder with [rclone crypt](https://rclone.org/crypt/) and decrypts its copy of `.vela.json`. A wrong password stops here, before any transfer. Vela establishes a new local baseline after the initial transfer and a rescan match the plan.
 
 The master password unlocks `accounts.conf` on this device. It cannot decrypt a folder. Vela clears in-memory passwords on quit. Unless you turn it off, the master password also stays in macOS Keychain so connections unlock at the next launch. Closing the window keeps the session active. If you choose to remember a folder password, Vela saves it in macOS Keychain after a successful sync. The task file stores only a reference. Keep a separate copy of the password for recovery on a new Mac or after removing the task. If you lose a folder password and have no export with its key, signing in to the provider cannot recover the encrypted data.
 
@@ -46,7 +46,7 @@ Always select the original root when reconnecting. On S3, create new encrypted f
 
 Choose **Import Connections** and open the original `rclone.conf` containing both the `crypt` remote and its storage remote. Preserve the password, salt and filename settings. If the source configuration is encrypted, enter its password. Vela protects the local copy with the master password you set during setup on the new Mac.
 
-In **Add Sync**, select the imported `crypt` remote and choose the folder as it appears through that remote. Use an empty local folder. Leave additional encryption off. Avoid syncing the underlying ciphertext as a second task.
+In **Add Sync**, select the imported `crypt` remote and choose the folder as it appears through that remote. Leave additional encryption off. Avoid syncing the underlying ciphertext as a second task.
 
 Vela imports supported connections into a separate account store. It leaves the source configuration untouched. Keep the original configuration for unsupported backends and credentials that depend on external files or environment settings.
 
@@ -92,11 +92,11 @@ For `files` mode, add `directory_name_encryption = false`. For `content` mode, u
 
 | Mode | When an existing file changes | Files found on only one side |
 | --- | --- | --- |
-| Two-way | Compare both sides with the last successful sync. When both sides changed a file, keep both versions. The local one gets a new name, such as `notes (conflict 2026-12-14 093000).txt`, and both sync. | Copy new files to the other side. Move the other side's copy of a deleted file to history, then remove it. Keep a file deleted on one side but changed on the other. |
+| Two-way | Compare both sides with the last successful sync. The first sync has none, so it treats every file as new on its side, as `rclone bisync --resync` does. When both sides changed a file, keep both versions. The local one gets a new name, such as `notes (conflict 2026-12-14 093000).txt`, and both sync. | Copy new files to the other side. Move the other side's copy of a deleted file to history, then remove it. Keep a file deleted on one side but changed on the other. |
 | Upload or download | Update from the source. Review overwrites of independently changed destination files. | Copy new source files and keep destination-only files. |
 | Mirror | Update from the source with the same overwrite checks. | Copy new source files and move destination-only files to history. |
 
-The first sync requires review, and so does a run that would remove more than half of the files on one side. Vela rescans after approval and asks again if the plan changes. A one-way run stops if the source is empty and the destination has files. Creating an encrypted folder requires at least one local file.
+A run that would remove more than half of the files on one side waits for review. So does a one-way run that would overwrite a destination file, including a first one. A first two-way sync removes nothing and starts without review. Vela rescans after approval and asks again if the plan changes. A one-way run stops if the source is empty and the destination has files. Creating an encrypted folder requires at least one local file.
 
 Vela records the planned operations, then applies them the way `rclone bisync` applies a batch. Uploads run as one `rclone copy` of exactly the planned files, and downloads run as another. Removals follow. Each copy runs rclone's default 4 transfers and 8 checkers. rclone checks each copied file by its size and a hash both sides support. If the cloud stores no hash, rclone compares only the size.
 
@@ -109,14 +109,14 @@ To read the history of an encrypted folder with rclone, create a separate `crypt
 
 A destination file can change after Vela makes its plan. The run still replaces it with the file from the other side, and the changed file moves to history. Downloads land in `.vela-staging/<task ID>/` beside the local folder, on the same disk, and then move into place with `--backup-dir`, as `rclone move` does. If you save a file while Vela downloads a new version of it, your saved version goes to history. Only a save in the instant of the final rename can be overwritten.
 
-Scans compare each file by its size and one hash that the backend stores, as `rclone --checksum` does. Each backend uses one hash type, such as SHA-256, the Dropbox content hash, MD5, SHA-1 or the OneDrive QuickXorHash. For an encrypted folder, Vela compares the hash of the ciphertext, as `rclone cryptcheck` does. Where the backend stores no hash, as on this Mac's disk, scans compare size and modification time. Scans never download content. When both sides changed a file to the same size, Vela reads both copies once to tell whether they match, which downloads the cloud copy. After the transfers, Vela rescans both sides and commits the new baseline only when just the planned files changed.
+Scans compare each file by its size and one hash that the backend stores, as `rclone --checksum` does. Each backend uses one hash type, such as SHA-256, the Dropbox content hash, MD5, SHA-1 or the OneDrive QuickXorHash. For an encrypted folder, Vela compares the hash of the ciphertext, as `rclone cryptcheck` does. Where the backend stores no hash, as on this Mac's disk, scans compare size and modification time. Scans never download content. When both sides hold different records of a file at the same size, as after both changed it or on a first sync, Vela reads both copies once to tell whether they match, which downloads the cloud copy. After the transfers, Vela rescans both sides and commits the new baseline only when just the planned files changed.
 
 ## When a sync stops
 
 - **Errors.** A scheduled folder retries on its own after an error, first after a minute and then at doubling intervals up to its schedule. Choose **Retry** to try sooner.
 - **Interrupted transfer.** Completed writes remain in place. On restart, Vela pauses unfinished work. When you continue, Vela rescans both sides and plans from the files it finds. It deletes the leftover `.vela-staging` folder and downloads those files again.
 - **Missing or damaged marker.** Stop and verify the account, path and backups. Do not fabricate a marker or initialize a new folder over suspected ciphertext.
-- **Removed task.** Removing a task leaves files and backups in place. If both folders now contain files, save the local copy separately and use an empty folder to reestablish two-way sync.
+- **Removed task.** Removing a task leaves files and backups in place. Adding the same folders again merges them as a first sync does.
 
 ## Limits to plan for
 

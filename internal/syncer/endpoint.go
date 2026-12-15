@@ -115,7 +115,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 	}
 	m, empty, e := inspect(ctx, ep.root)
 	if e != nil {
-		if !errors.Is(e, missing) || expected.ID != "" || s.Direction == "down" || s.FromCloud {
+		if !errors.Is(e, missing) || expected.ID != "" || s.Direction == "down" {
 			return ep, e
 		}
 		empty = true
@@ -148,7 +148,7 @@ func (c client) open(ctx context.Context, s Spec, secret string, expected marker
 			if !empty {
 				return ep, errNotEmpty
 			}
-			if s.Direction == "down" || s.FromCloud {
+			if s.Direction == "down" {
 				return ep, errNoRecovery
 			}
 		}
